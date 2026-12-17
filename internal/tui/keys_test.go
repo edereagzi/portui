@@ -391,7 +391,9 @@ func TestReadmeKeyTableMatchesFullHelp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, section, ok := strings.Cut(string(readme), "## Keybindings\n")
+	// A Windows checkout with core.autocrlf has CRLF line endings.
+	text := strings.ReplaceAll(string(readme), "\r\n", "\n")
+	_, section, ok := strings.Cut(text, "## Keybindings\n")
 	if !ok {
 		t.Fatal("README has no Keybindings section")
 	}
