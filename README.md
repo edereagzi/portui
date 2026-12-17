@@ -83,10 +83,12 @@ Self-update works when the current `portui` binary path is writable. On Windows,
 | PgUp / PgDn | Page up / down |
 | Enter | Show process detail |
 | x | Kill process |
+| y / Y | Confirm kill |
+| n / N / Esc | Cancel kill |
 | / | Search/filter |
 | r | Refresh |
 | ? | Help |
-| q / Ctrl+C | Quit |
+| q / Ctrl+C | Quit (in search and on the kill confirmation, only Ctrl+C quits) |
 
 ## Requirements
 
