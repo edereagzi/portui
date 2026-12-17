@@ -107,6 +107,39 @@ func TestParseLsofOutputExtraColumns(t *testing.T) {
 	}
 }
 
+// Captured from `lsof +c 0 -nP -iTCP -sTCP:LISTEN` on macOS: lsof prints a
+// space in the COMMAND column as \x20 so the name stays one field.
+func TestParseLsofOutputDecodesEscapedCommandName(t *testing.T) {
+	input := "COMMAND                             PID USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME\n" +
+		"GitKraken\\x20Helper\\x20(Renderer) 22066 eray   25u  IPv4 0xe357f1761eda64d7      0t0  TCP 127.0.0.1:58993 (LISTEN)\n" +
+		"OrbStack\\x20Helper                22181 eray   96u  IPv6 0x7b81e99db100ec1b      0t0  TCP [::1]:32222 (LISTEN)"
+	entries := parseLsofOutput([]byte(input))
+
+	want := []types.PortEntry{
+		{Port: 58993, Protocol: "tcp", PID: 22066, ProcessName: "GitKraken Helper (Renderer)", User: "eray", State: "LISTEN", LocalAddr: "127.0.0.1:58993"},
+		{Port: 32222, Protocol: "tcp", PID: 22181, ProcessName: "OrbStack Helper", User: "eray", State: "LISTEN", LocalAddr: "[::1]:32222"},
+	}
+	if !reflect.DeepEqual(entries, want) {
+		t.Fatalf("unexpected entries:\n got %+v\nwant %+v", entries, want)
+	}
+}
+
+func TestParseLsofOutputDecodesEscapedBytesAndKeepsMalformedEscapes(t *testing.T) {
+	input := "caf\\xc3\\xa9\\x20app 1234 user 21u IPv4 0x1 0t0 TCP *:3000 (LISTEN)\n" +
+		"odd\\xZZname\\x 5678 user 4u IPv4 0x2 0t0 TCP 127.0.0.1:8080 (LISTEN)"
+	entries := parseLsofOutput([]byte(input))
+
+	if len(entries) != 2 {
+		t.Fatalf("expected 2 entries, got %d", len(entries))
+	}
+	if entries[0].ProcessName != "café app" || entries[0].PID != 1234 || entries[0].Port != 3000 {
+		t.Fatalf("unexpected first entry: %+v", entries[0])
+	}
+	if entries[1].ProcessName != `odd\xZZname\x` || entries[1].PID != 5678 || entries[1].Port != 8080 {
+		t.Fatalf("unexpected second entry: %+v", entries[1])
+	}
+}
+
 func TestGopsutilScannerOnlyListen(t *testing.T) {
 	origConnections := connectionsWithContext
 	origNewProcess := newProcess
