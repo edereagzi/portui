@@ -1,6 +1,9 @@
 package tui
 
 import (
+	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -313,20 +316,99 @@ func TestHelpOverlayListsConfirmCancelAndBothQuitKeys(t *testing.T) {
 	}
 }
 
+// fullHelpRows flattens Keys.FullHelp into "key → action" pairs in display order.
+func fullHelpRows() [][2]string {
+	var rows [][2]string
+	for _, group := range Keys.FullHelp() {
+		for _, b := range group {
+			h := b.Help()
+			rows = append(rows, [2]string{h.Key, h.Desc})
+		}
+	}
+	return rows
+}
+
 func TestFullHelpListsConfirmCancelAndBothQuitKeys(t *testing.T) {
 	var entries []string
-	for _, col := range Keys.FullHelp() {
-		for _, b := range col {
-			h := b.Help()
-			entries = append(entries, h.Key+" "+h.Desc)
-		}
+	for _, row := range fullHelpRows() {
+		entries = append(entries, row[0]+" "+row[1])
 	}
 	all := strings.Join(entries, "\n")
 
-	for _, want := range []string{"y/Y confirm kill", "n/N/esc cancel kill", "q/ctrl+c quit"} {
+	for _, want := range []string{"y / Y Confirm kill", "n / N / Esc Cancel kill", "q / Ctrl+C Quit"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("expected full help to contain %q, got:\n%s", want, all)
 		}
+	}
+}
+
+// helpKeyName maps a key as written in help ("Ctrl+C", "↓", "PgDn") to the
+// key name bubbletea reports for it.
+func helpKeyName(label string) string {
+	switch label {
+	case "↑":
+		return "up"
+	case "↓":
+		return "down"
+	case "PgDn":
+		return "pgdown"
+	}
+	if len([]rune(label)) == 1 {
+		return label
+	}
+	return strings.ToLower(label)
+}
+
+func TestFullHelpAdvertisesOnlyKeysTheBindingHandles(t *testing.T) {
+	for _, group := range Keys.FullHelp() {
+		for _, b := range group {
+			h := b.Help()
+			for _, label := range strings.Split(h.Key, " / ") {
+				name := helpKeyName(label)
+				if !slices.Contains(b.Keys(), name) {
+					t.Errorf("help %q for %q advertises %q, but the binding only handles %v", h.Key, h.Desc, label, b.Keys())
+				}
+			}
+		}
+	}
+}
+
+func TestHelpOverlayListsEveryFullHelpEntry(t *testing.T) {
+	m := newKeysTestModel(&mockProcessServiceKill{})
+
+	m, _ = press(t, m, keyRune('?'))
+	v := viewOf(m)
+
+	for _, row := range fullHelpRows() {
+		if !regexp.MustCompile(regexp.QuoteMeta(row[0]) + ` +` + regexp.QuoteMeta(row[1])).MatchString(v) {
+			t.Errorf("expected help overlay to list %q → %q, got:\n%s", row[0], row[1], v)
+		}
+	}
+}
+
+func TestReadmeKeyTableMatchesFullHelp(t *testing.T) {
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(readme), "## Keybindings\n")
+	if !ok {
+		t.Fatal("README has no Keybindings section")
+	}
+	var got [][2]string
+	for _, line := range strings.Split(section, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			break
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		if !strings.HasPrefix(line, "|") || len(cells) != 2 || strings.HasPrefix(strings.TrimSpace(cells[0]), "---") || strings.TrimSpace(cells[0]) == "Key" {
+			continue
+		}
+		got = append(got, [2]string{strings.TrimSpace(cells[0]), strings.TrimSpace(cells[1])})
+	}
+
+	if want := fullHelpRows(); !slices.Equal(got, want) {
+		t.Fatalf("README key table drifted from the keymap help.\nREADME: %q\nkeymap: %q", got, want)
 	}
 }
 

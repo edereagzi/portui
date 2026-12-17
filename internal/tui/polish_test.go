@@ -267,7 +267,7 @@ func TestHelpDoesNotCallDetailAPanel(t *testing.T) {
 	if strings.Contains(v.Content, "detail panel") {
 		t.Fatalf("help should not describe detail as a panel, got %q", v.Content)
 	}
-	for _, want := range []string{"g / Home", "G / End", "PgUp / PgDn"} {
+	for _, want := range []string{"g / Home", "G / End", "PgUp", "PgDn"} {
 		if !strings.Contains(v.Content, want) {
 			t.Fatalf("expected help to mention %q, got %q", want, v.Content)
 		}
