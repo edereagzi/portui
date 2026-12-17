@@ -38,11 +38,7 @@ type githubRelease struct {
 }
 
 func Run(currentVersion string) (string, bool, error) {
-	managed, err := managedByHomebrew()
-	if err != nil {
-		return "", false, err
-	}
-	if managed {
+	if managedByHomebrew() {
 		return "", false, ErrManagedByHomebrew
 	}
 
@@ -97,20 +93,22 @@ func Run(currentVersion string) (string, bool, error) {
 
 // managedByHomebrew reports whether the running executable, after following
 // symlinks, sits inside a Homebrew Cellar or Caskroom. It does no network I/O.
-func managedByHomebrew() (bool, error) {
+// An executable path that can't be determined counts as not Homebrew-managed,
+// so Run carries on with its normal flow.
+func managedByHomebrew() bool {
 	exePath, err := executablePath()
 	if err != nil {
-		return false, fmt.Errorf("locate executable: %w", err)
+		return false
 	}
 	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
 		exePath = resolved
 	}
 	for _, part := range strings.Split(filepath.ToSlash(exePath), "/") {
 		if part == "Cellar" || part == "Caskroom" {
-			return true, nil
+			return true
 		}
 	}
-	return false, nil
+	return false
 }
 
 func latestTag() (string, error) {

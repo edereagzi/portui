@@ -113,3 +113,22 @@ func TestRunContinuesToNormalFlowOutsideHomebrew(t *testing.T) {
 		t.Fatal("expected the normal flow to make an HTTP request")
 	}
 }
+
+func TestRunContinuesToNormalFlowWhenExecutablePathIsUnknown(t *testing.T) {
+	network := stubNetwork(t)
+	original := executablePath
+	executablePath = func() (string, error) { return "", errors.New("executable path unavailable") }
+	t.Cleanup(func() { executablePath = original })
+
+	_, updated, err := Run("v1.0.0")
+
+	if errors.Is(err, ErrManagedByHomebrew) {
+		t.Fatal("an unknown executable path must not be treated as Homebrew-managed")
+	}
+	if err == nil || updated {
+		t.Fatalf("expected the disabled network to fail the update, got updated=%v err=%v", updated, err)
+	}
+	if n := network.requests.Load(); n == 0 {
+		t.Fatalf("expected the normal flow to make an HTTP request, got err=%v", err)
+	}
+}
