@@ -47,11 +47,10 @@ homebrew_casks:
       owner: edereagzi
       name: homebrew-tap
       branch: main
-      # Push over SSH with the tap's read-write deploy key. GoReleaser accepts
-      # the key contents directly; release.yml sets this from a secret.
-      git:
-        url: "git@github.com:edereagzi/homebrew-tap.git"
-        private_key: "{{ .Env.HOMEBREW_TAP_DEPLOY_KEY }}"
+      # Fine-grained token with Contents read/write on the tap only; the
+      # default GITHUB_TOKEN can't push to another repository. release.yml
+      # sets this from a secret.
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
     commit_msg_template: "chore(portui): update cask to {{ .Tag }}"
     hooks:
       post:
