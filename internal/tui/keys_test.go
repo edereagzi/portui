@@ -152,3 +152,45 @@ func TestQQuitsFromDetail(t *testing.T) {
 		t.Fatal("expected q to quit from the detail screen")
 	}
 }
+
+const confirmPrompt = "[y]es / [n]o"
+
+func TestKillConfirmationIgnoresQAndEnterAndOtherKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  tea.KeyPressMsg
+	}{
+		{"q", keyRune('q')},
+		{"enter", keyEnter()},
+		{"x", keyRune('x')},
+		{"a", keyRune('a')},
+		{"?", keyRune('?')},
+		{"/", keyRune('/')},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &mockProcessServiceKill{}
+			m := newKeysTestModel(svc)
+			m, _ = press(t, m, keyRune('x'))
+			before := viewOf(m)
+			if !strings.Contains(before, confirmPrompt) {
+				t.Fatalf("expected kill confirmation, got:\n%s", before)
+			}
+
+			m, cmd := press(t, m, tc.key)
+
+			if cmd != nil {
+				msg := cmd()
+				if _, ok := msg.(tea.QuitMsg); ok {
+					t.Fatalf("%s on the kill confirmation must not quit", tc.name)
+				}
+				t.Fatalf("%s on the kill confirmation must do nothing, got command returning %T", tc.name, msg)
+			}
+			if len(svc.killedPIDs) != 0 {
+				t.Fatalf("%s on the kill confirmation must not kill, got %v", tc.name, svc.killedPIDs)
+			}
+			if after := viewOf(m); after != before {
+				t.Fatalf("%s on the kill confirmation must leave the dialog unchanged, got:\n%s", tc.name, after)
+			}
+		})
+	}
+}

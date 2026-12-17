@@ -178,6 +178,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 
+		if m.state == stateConfirmKill {
+			if key.Matches(msg, Keys.Esc) || msg.Text == "n" {
+				m.selectedEntry = nil
+				m.confirmImpactPorts = nil
+				m.state = stateTable
+				m.rebuildTable()
+				return m, nil
+			}
+			if msg.Text == "y" {
+				entry := *m.selectedEntry
+				m.statusMsg = fmt.Sprintf("Killing %s (PID %d)…", entry.ProcessName, entry.PID)
+				m.statusIsErr = false
+				m.statusGeneration++
+				return m, killProcessCmd(m.processService, entry)
+			}
+			// Every other key, including q, enter and ?, is ignored so a stray
+			// keystroke can't quit or confirm while the user decides.
+			return m, nil
+		}
+
 		if key.Matches(msg, Keys.Help) {
 			m.showHelp = !m.showHelp
 			return m, nil
@@ -272,23 +292,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			updatedTable, cmd := m.table.Update(msg)
 			m.table = updatedTable
 			return m, cmd
-		}
-
-		if m.state == stateConfirmKill {
-			if key.Matches(msg, Keys.Esc) || msg.Text == "n" {
-				m.selectedEntry = nil
-				m.confirmImpactPorts = nil
-				m.state = stateTable
-				m.rebuildTable()
-				return m, nil
-			}
-			if msg.Text == "y" {
-				entry := *m.selectedEntry
-				m.statusMsg = fmt.Sprintf("Killing %s (PID %d)…", entry.ProcessName, entry.PID)
-				m.statusIsErr = false
-				m.statusGeneration++
-				return m, killProcessCmd(m.processService, entry)
-			}
 		}
 
 		if m.state == stateSearch {
