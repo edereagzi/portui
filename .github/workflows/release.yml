@@ -39,4 +39,6 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Read-write deploy key for edereagzi/homebrew-tap; GoReleaser pushes the cask with it.
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
           CGO_ENABLED: 0

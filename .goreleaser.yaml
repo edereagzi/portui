@@ -34,3 +34,30 @@ changelog:
     exclude:
       - '^docs:'
       - '^test:'
+
+homebrew_casks:
+  - name: portui
+    binaries:
+      - portui
+    homepage: "https://github.com/edereagzi/portui"
+    description: "Port-first process manager TUI"
+    # Pre-release tags (e.g. v1.2.0-rc1) don't update the tap.
+    skip_upload: auto
+    repository:
+      owner: edereagzi
+      name: homebrew-tap
+      branch: main
+      # Push over SSH with the tap's read-write deploy key. GoReleaser accepts
+      # the key contents directly; release.yml sets this from a secret.
+      git:
+        url: "git@github.com:edereagzi/homebrew-tap.git"
+        private_key: "{{ .Env.HOMEBREW_TAP_DEPLOY_KEY }}"
+    commit_msg_template: "chore(portui): update cask to {{ .Tag }}"
+    hooks:
+      post:
+        # The release binaries aren't notarized. Strip the quarantine bit so
+        # the first launch shows no Gatekeeper prompt.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/portui"]
+          end
