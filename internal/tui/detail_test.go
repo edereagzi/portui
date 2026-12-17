@@ -185,3 +185,13 @@ func TestDetailEnterKeyReturnsToTable(t *testing.T) {
 		t.Fatal("expected detailInfo to be cleared")
 	}
 }
+
+func TestDetailRenderShowsParentPID(t *testing.T) {
+	info := &types.ProcessInfo{PID: 1234, Name: "node", ParentPID: 777}
+	entry := &types.PortEntry{Port: 3000, Protocol: "tcp", LocalAddr: "127.0.0.1:3000"}
+
+	got := renderDetailPanel(info, entry, 60)
+	if !strings.Contains(got, "Parent:") || !strings.Contains(got, "777") {
+		t.Fatalf("expected parent PID in detail panel, got %q", got)
+	}
+}

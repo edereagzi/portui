@@ -135,5 +135,7 @@ func matchesPlainToken(e types.PortEntry, token string) bool {
 
 	return strings.Contains(portStr, token) ||
 		strings.Contains(processLower, token) ||
-		strings.HasPrefix(pidStr, token)
+		strings.HasPrefix(pidStr, token) ||
+		strings.Contains(strings.ToLower(e.User), token) ||
+		strings.Contains(strings.ToLower(bindHost(e.LocalAddr)), token)
 }

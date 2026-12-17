@@ -73,6 +73,7 @@ func renderDetailPanel(info *types.ProcessInfo, entry *types.PortEntry, width in
 		"Process Detail",
 		fmt.Sprintf("%-8s %s", "Name:", info.Name),
 		fmt.Sprintf("%-8s %d", "PID:", info.PID),
+		fmt.Sprintf("%-8s %s", "Parent:", formatParentPID(info.ParentPID)),
 		fmt.Sprintf("%-8s %s", "Command:", info.Cmdline),
 		fmt.Sprintf("%-8s %s", "User:", info.User),
 		fmt.Sprintf("%-8s %s", "Memory:", formatMemory(info.MemoryRSS)),
@@ -82,4 +83,11 @@ func renderDetailPanel(info *types.ProcessInfo, entry *types.PortEntry, width in
 	)
 
 	return style.Render(content)
+}
+
+func formatParentPID(ppid int32) string {
+	if ppid <= 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%d", ppid)
 }

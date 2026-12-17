@@ -27,7 +27,7 @@ var Keys = keyMap{
 	),
 	Enter: key.NewBinding(
 		key.WithKeys("enter"),
-		key.WithHelp("enter", "toggle detail panel"),
+		key.WithHelp("enter", "show process detail"),
 	),
 	Kill: key.NewBinding(
 		key.WithKeys("x"),

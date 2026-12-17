@@ -78,7 +78,10 @@ Self-update works when the current `portui` binary path is writable. On Windows,
 |-----|--------|
 | j / ↓ | Move down |
 | k / ↑ | Move up |
-| Enter | Toggle detail panel |
+| g / Home | Jump to top |
+| G / End | Jump to bottom |
+| PgUp / PgDn | Page up / down |
+| Enter | Show process detail |
 | x | Kill process |
 | / | Search/filter |
 | r | Refresh |

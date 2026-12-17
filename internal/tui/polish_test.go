@@ -193,3 +193,83 @@ func TestErrMsgFromLoadingTransitionsToTable(t *testing.T) {
 		t.Fatalf("expected stateTable after error from loading, got %v", got.state)
 	}
 }
+
+func manyEntries(n int) []types.PortEntry {
+	entries := make([]types.PortEntry, 0, n)
+	for i := 0; i < n; i++ {
+		entries = append(entries, types.PortEntry{
+			Port: uint16(3000 + i), Protocol: "tcp", PID: int32(1000 + i),
+			ProcessName: "node", User: "eray", LocalAddr: "127.0.0.1:3000",
+		})
+	}
+	return entries
+}
+
+func pressKey(t *testing.T, m Model, msg tea.KeyPressMsg) Model {
+	t.Helper()
+	updated, _ := m.Update(msg)
+	return updated.(Model)
+}
+
+func TestNavigationJumpToBottomAndTop(t *testing.T) {
+	m := newLoadedModel(manyEntries(40))
+	m = pressKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnd})
+	if got := m.table.Cursor(); got != 39 {
+		t.Fatalf("expected cursor at last row (39) after End, got %d", got)
+	}
+	m = pressKey(t, m, tea.KeyPressMsg{Code: tea.KeyHome})
+	if got := m.table.Cursor(); got != 0 {
+		t.Fatalf("expected cursor at first row after Home, got %d", got)
+	}
+	m = pressKey(t, m, tea.KeyPressMsg{Code: 'g', ShiftedCode: 'G', Mod: tea.ModShift, Text: "G"})
+	if got := m.table.Cursor(); got != 39 {
+		t.Fatalf("expected cursor at last row (39) after G, got %d", got)
+	}
+	m = pressKey(t, m, tea.KeyPressMsg{Code: 'g', Text: "g"})
+	if got := m.table.Cursor(); got != 0 {
+		t.Fatalf("expected cursor at first row after g, got %d", got)
+	}
+}
+
+func TestNavigationPageDownMovesMoreThanOneRow(t *testing.T) {
+	m := newLoadedModel(manyEntries(40))
+	m = pressKey(t, m, tea.KeyPressMsg{Code: tea.KeyPgDown})
+	if got := m.table.Cursor(); got <= 1 {
+		t.Fatalf("expected page down to move several rows, cursor=%d", got)
+	}
+}
+
+func TestNavigationKeysIgnoredOutsideTable(t *testing.T) {
+	m := newLoadedModel(manyEntries(40))
+	m.state = stateSearch
+	m = pressKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnd})
+	if got := m.table.Cursor(); got != 0 {
+		t.Fatalf("expected cursor unchanged while searching, got %d", got)
+	}
+}
+
+func TestStatusBarShowsAutoRefreshIndicator(t *testing.T) {
+	m := newLoadedModel(testEntries())
+	m.width = 100
+	m.height = 30
+	v := m.View()
+	if !strings.Contains(v.Content, "↻ 3s") {
+		t.Fatalf("expected auto-refresh indicator in status bar, got %q", v.Content)
+	}
+}
+
+func TestHelpDoesNotCallDetailAPanel(t *testing.T) {
+	m := newLoadedModel(testEntries())
+	m.showHelp = true
+	m.width = 100
+	m.height = 30
+	v := m.View()
+	if strings.Contains(v.Content, "detail panel") {
+		t.Fatalf("help should not describe detail as a panel, got %q", v.Content)
+	}
+	for _, want := range []string{"g / Home", "G / End", "PgUp / PgDn"} {
+		if !strings.Contains(v.Content, want) {
+			t.Fatalf("expected help to mention %q, got %q", want, v.Content)
+		}
+	}
+}
