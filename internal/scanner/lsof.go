@@ -18,7 +18,7 @@ func init() {
 type LsofScanner struct{}
 
 func (s *LsofScanner) Scan(ctx context.Context) ([]types.PortEntry, error) {
-	cmd := exec.CommandContext(ctx, "lsof", "-nP", "-iTCP", "-sTCP:LISTEN")
+	cmd := exec.CommandContext(ctx, "lsof", "+c", "0", "-nP", "-iTCP", "-sTCP:LISTEN")
 	output, err := cmd.Output()
 	if err != nil {
 		return nil, err

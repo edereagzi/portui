@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -258,6 +259,23 @@ func TestStatusBarShowsAutoRefreshIndicator(t *testing.T) {
 	}
 }
 
+var sgrPattern = regexp.MustCompile("\x1b\\[([0-9;]*)m")
+
+func TestStatusBarFollowsTerminalBackground(t *testing.T) {
+	bar := renderStatusBar("25 ports", "↻ 3s", 40)
+
+	for _, match := range sgrPattern.FindAllStringSubmatch(bar, -1) {
+		if strings.Contains(";"+match[1], ";48;") {
+			t.Fatalf("status bar should not set a background color, got SGR %q in %q", match[0], bar)
+		}
+	}
+
+	want := " 25 ports" + strings.Repeat(" ", 26) + "↻ 3s "
+	if got := sgrPattern.ReplaceAllString(bar, ""); got != want {
+		t.Fatalf("status bar layout changed:\n got %q\nwant %q", got, want)
+	}
+}
+
 func TestHelpDoesNotCallDetailAPanel(t *testing.T) {
 	m := newLoadedModel(testEntries())
 	m.showHelp = true
@@ -267,7 +285,7 @@ func TestHelpDoesNotCallDetailAPanel(t *testing.T) {
 	if strings.Contains(v.Content, "detail panel") {
 		t.Fatalf("help should not describe detail as a panel, got %q", v.Content)
 	}
-	for _, want := range []string{"g / Home", "G / End", "PgUp / PgDn"} {
+	for _, want := range []string{"g / Home", "G / End", "PgUp", "PgDn"} {
 		if !strings.Contains(v.Content, want) {
 			t.Fatalf("expected help to mention %q, got %q", want, v.Content)
 		}

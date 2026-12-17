@@ -50,6 +50,7 @@ func buildTable(entries []types.PortEntry, width, height int) table.Model {
 		table.WithFocused(true),
 		table.WithHeight(tableHeight),
 		table.WithStyles(styles),
+		table.WithKeyMap(Keys.Nav),
 	}
 	if width > 0 {
 		opts = append(opts, table.WithWidth(width))

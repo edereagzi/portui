@@ -80,13 +80,19 @@ Self-update works when the current `portui` binary path is writable. On Windows,
 | k / ↑ | Move up |
 | g / Home | Jump to top |
 | G / End | Jump to bottom |
-| PgUp / PgDn | Page up / down |
+| PgUp | Page up |
+| PgDn | Page down |
 | Enter | Show process detail |
 | x | Kill process |
+| y / Y | Confirm kill |
+| n / N / Esc | Cancel kill |
 | / | Search/filter |
 | r | Refresh |
-| ? | Help |
-| q / Ctrl+C | Quit |
+| ? | Toggle help |
+| Esc | Back / close |
+| q / Ctrl+C | Quit (Ctrl+C on every screen) |
+
+In search every printable key, `q` included, goes into the filter, and on the kill confirmation only Confirm and Cancel act, so Ctrl+C is the only way to quit from those two screens.
 
 ## Requirements
 
