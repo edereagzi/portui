@@ -3,10 +3,13 @@ package scanner
 import (
 	"context"
 	"runtime"
-	"time"
+	"sync"
 
 	"github.com/edereagzi/portui/internal/types"
 )
+
+// goos is the OS NewScanner builds for; tests swap it.
+var goos = runtime.GOOS
 
 var newGopsutilScanner = func() types.PortScanner {
 	return &GopsutilScanner{}
@@ -16,47 +19,63 @@ var newLsofScanner = func() types.PortScanner {
 	return nil
 }
 
+// NewScanner returns the scanner for the current OS. It does no I/O.
 func NewScanner() types.PortScanner {
-	gopsutilScanner := newGopsutilScanner()
-	if runtime.GOOS != "darwin" {
-		return gopsutilScanner
+	primary := newGopsutilScanner()
+	if goos != "darwin" {
+		return primary
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	entries, err := gopsutilScanner.Scan(ctx)
-	if err != nil {
-		return gopsutilScanner
+	lsof := newLsofScanner()
+	if lsof == nil {
+		return primary
 	}
-
-	lsofScanner := newLsofScanner()
-	if lsofScanner == nil {
-		return gopsutilScanner
-	}
-
-	if allPIDZero(entries) {
-		return lsofScanner
-	}
-
-	if len(entries) == 0 {
-		lsofEntries, lsofErr := lsofScanner.Scan(ctx)
-		if lsofErr == nil && len(lsofEntries) > 0 {
-			return lsofScanner
-		}
-	}
-
-	return gopsutilScanner
+	return &adaptiveScanner{preferred: primary, fallback: lsof}
 }
 
-func allPIDZero(entries []types.PortEntry) bool {
-	if len(entries) == 0 {
+// adaptiveScanner picks between two strategies on every scan. It tries the
+// preferred strategy first and falls back to the other one in the same scan
+// when the result is unusable; a fallback that works becomes preferred.
+type adaptiveScanner struct {
+	mu        sync.Mutex
+	preferred types.PortScanner
+	fallback  types.PortScanner
+}
+
+func (s *adaptiveScanner) Scan(ctx context.Context) ([]types.PortEntry, error) {
+	s.mu.Lock()
+	preferred, fallback := s.preferred, s.fallback
+	s.mu.Unlock()
+
+	entries, err := preferred.Scan(ctx)
+	if usable(entries, err) {
+		return entries, nil
+	}
+
+	fallbackEntries, fallbackErr := fallback.Scan(ctx)
+	if usable(fallbackEntries, fallbackErr) {
+		// Assign rather than toggle, so concurrent scans agree on the outcome.
+		s.mu.Lock()
+		s.preferred, s.fallback = fallback, preferred
+		s.mu.Unlock()
+		return fallbackEntries, nil
+	}
+
+	// Both unusable: the preferred strategy stays, and its result wins unless it errored.
+	if err != nil && fallbackErr == nil {
+		return fallbackEntries, nil
+	}
+	return entries, err
+}
+
+// usable reports whether a scan result has at least one Listener with a known Owner Process.
+func usable(entries []types.PortEntry, err error) bool {
+	if err != nil {
 		return false
 	}
 	for _, entry := range entries {
 		if entry.PID != 0 {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
