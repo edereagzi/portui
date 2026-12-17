@@ -46,11 +46,11 @@ var Keys = keyMap{
 	),
 	Confirm: key.NewBinding(
 		key.WithKeys("y", "Y"),
-		key.WithHelp("y", "confirm kill"),
+		key.WithHelp("y/Y", "confirm kill"),
 	),
 	Cancel: key.NewBinding(
 		key.WithKeys("n", "N", "esc"),
-		key.WithHelp("n/esc", "cancel kill"),
+		key.WithHelp("n/N/esc", "cancel kill"),
 	),
 	// Quit only applies on the loading, table and detail screens, so q can be
 	// typed into search and is ignored on the kill confirmation.
@@ -82,7 +82,8 @@ func (k keyMap) ShortHelp() []key.Binding {
 func (k keyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.Up, k.Down, k.Enter},
-		{k.Kill, k.Search, k.Refresh},
+		{k.Kill, k.Confirm, k.Cancel},
+		{k.Search, k.Refresh},
 		{k.Help, k.Esc, k.Quit},
 	}
 }

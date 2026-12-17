@@ -437,7 +437,7 @@ func (m Model) footerHints() string {
 	}
 	switch m.state {
 	case stateSearch:
-		return "enter: apply filter  |  esc: clear & close  |  q: quit"
+		return "enter: apply filter  |  esc: clear & close  |  ctrl+c: quit"
 	case stateConfirmKill:
 		return "y: confirm kill  |  n/esc: cancel"
 	case stateDetail:

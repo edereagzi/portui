@@ -294,3 +294,52 @@ func TestSearchEnterKeepsFilterAndEscClearsIt(t *testing.T) {
 		t.Fatalf("expected esc to clear the filter and show every Listener, got:\n%s", v)
 	}
 }
+
+func TestHelpOverlayListsConfirmCancelAndBothQuitKeys(t *testing.T) {
+	m := newKeysTestModel(&mockProcessServiceKill{})
+
+	m, _ = press(t, m, keyRune('?'))
+	v := viewOf(m)
+
+	for _, want := range []string{
+		"Keybindings",
+		"y / Y        Confirm kill",
+		"n / N / Esc  Cancel kill",
+		"q / Ctrl+C   Quit",
+	} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("expected help overlay to contain %q, got:\n%s", want, v)
+		}
+	}
+}
+
+func TestFullHelpListsConfirmCancelAndBothQuitKeys(t *testing.T) {
+	var entries []string
+	for _, col := range Keys.FullHelp() {
+		for _, b := range col {
+			h := b.Help()
+			entries = append(entries, h.Key+" "+h.Desc)
+		}
+	}
+	all := strings.Join(entries, "\n")
+
+	for _, want := range []string{"y/Y confirm kill", "n/N/esc cancel kill", "q/ctrl+c quit"} {
+		if !strings.Contains(all, want) {
+			t.Fatalf("expected full help to contain %q, got:\n%s", want, all)
+		}
+	}
+}
+
+func TestSearchFooterOnlyAdvertisesCtrlCForQuit(t *testing.T) {
+	m := newKeysTestModel(&mockProcessServiceKill{})
+
+	m, _ = press(t, m, keyRune('/'))
+	v := viewOf(m)
+
+	if strings.Contains(v, "q: quit") {
+		t.Fatalf("search footer must not advertise q: quit, got:\n%s", v)
+	}
+	if !strings.Contains(v, "ctrl+c: quit") {
+		t.Fatalf("expected search footer to advertise ctrl+c: quit, got:\n%s", v)
+	}
+}

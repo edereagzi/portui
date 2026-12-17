@@ -14,6 +14,8 @@ G / End      Jump to bottom
 PgUp / PgDn  Page up / down
 Enter        Show process detail
 x            Kill process
+y / Y        Confirm kill
+n / N / Esc  Cancel kill
 /            Search/filter
 r            Refresh
 ?            Toggle this help
