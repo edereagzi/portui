@@ -91,3 +91,64 @@ func TestSearchTypingQGoesIntoFilterAndDoesNotQuit(t *testing.T) {
 		t.Fatalf("expected filter indicator for %q, got view:\n%s", "q", v)
 	}
 }
+
+func TestCtrlCQuitsFromSearch(t *testing.T) {
+	m := newKeysTestModel(&mockProcessServiceKill{})
+
+	_, cmd := press(t, m, keyRune('/'), keyRune('p'), keyCtrlC())
+
+	if !isQuit(cmd) {
+		t.Fatal("expected ctrl+c to quit from search")
+	}
+}
+
+func TestCtrlCQuitsFromKillConfirmation(t *testing.T) {
+	svc := &mockProcessServiceKill{}
+	m := newKeysTestModel(svc)
+
+	_, cmd := press(t, m, keyRune('x'), keyCtrlC())
+
+	if !isQuit(cmd) {
+		t.Fatal("expected ctrl+c to quit from the kill confirmation")
+	}
+	if len(svc.killedPIDs) != 0 {
+		t.Fatalf("expected no kill, got %v", svc.killedPIDs)
+	}
+}
+
+func TestQQuitsFromLoading(t *testing.T) {
+	m := New(mockScanner{}, &mockProcessServiceKill{})
+	if !strings.Contains(viewOf(m), "Loading ports...") {
+		t.Fatalf("expected loading screen, got:\n%s", viewOf(m))
+	}
+
+	_, cmd := press(t, m, keyRune('q'))
+
+	if !isQuit(cmd) {
+		t.Fatal("expected q to quit while loading")
+	}
+}
+
+func TestQQuitsFromTable(t *testing.T) {
+	m := newKeysTestModel(&mockProcessServiceKill{})
+
+	_, cmd := press(t, m, keyRune('q'))
+
+	if !isQuit(cmd) {
+		t.Fatal("expected q to quit from the table")
+	}
+}
+
+func TestQQuitsFromDetail(t *testing.T) {
+	m := newKeysTestModel(&mockProcessServiceKill{})
+
+	m, _ = press(t, m, keyEnter())
+	if !strings.Contains(viewOf(m), "Process Detail") {
+		t.Fatalf("expected detail screen, got:\n%s", viewOf(m))
+	}
+	_, cmd := press(t, m, keyRune('q'))
+
+	if !isQuit(cmd) {
+		t.Fatal("expected q to quit from the detail screen")
+	}
+}
