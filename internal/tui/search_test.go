@@ -374,3 +374,21 @@ func TestSearchOperatorUserRejectsEmptyValue(t *testing.T) {
 		t.Fatalf("expected 0 results for invalid user:, got %d", len(results))
 	}
 }
+
+func TestSearchPlainMatchesBindAddress(t *testing.T) {
+	entries := []types.PortEntry{
+		{Port: 3000, PID: 1, ProcessName: "node", User: "eray", LocalAddr: "127.0.0.1:3000"},
+		{Port: 5432, PID: 2, ProcessName: "postgres", User: "postgres", LocalAddr: "0.0.0.0:5432"},
+	}
+	results := filteredEntries(entries, "127.0.0.1")
+	if len(results) != 1 || results[0].Port != 3000 {
+		t.Fatalf("expected only the 127.0.0.1 listener, got %+v", results)
+	}
+}
+
+func TestSearchPlainMatchesUser(t *testing.T) {
+	results := filteredEntries(searchTestEntries(), "root")
+	if len(results) != 1 || results[0].ProcessName != "nginx" {
+		t.Fatalf("expected only root-owned nginx, got %+v", results)
+	}
+}

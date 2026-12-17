@@ -261,11 +261,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.scanInFlight = true
 				return m, scanPortsCmd(m.scanner)
 			}
-			if key.Matches(msg, Keys.Up) || key.Matches(msg, Keys.Down) {
-				updatedTable, cmd := m.table.Update(msg)
-				m.table = updatedTable
-				return m, cmd
-			}
+			// Remaining keys go to the table, which handles its own navigation
+			// keymap (j/k, g/G, Home/End, PgUp/PgDn, ctrl+u/d) and ignores the rest.
+			updatedTable, cmd := m.table.Update(msg)
+			m.table = updatedTable
+			return m, cmd
 		}
 
 		if m.state == stateConfirmKill {
@@ -391,7 +391,7 @@ func (m Model) renderTableView(width int) string {
 	}
 
 	header := AppTitle
-	statusBar := renderStatusBar(m.statusLeft(), "", renderWidth)
+	statusBar := renderStatusBar(m.statusLeft(), m.statusRight(), renderWidth)
 	footer := MutedStyle.Render(m.footerHints())
 
 	topParts := []string{header}
@@ -451,6 +451,11 @@ func (m Model) statusLeft() string {
 		return fmt.Sprintf("Filter: %q (%d of %d)", m.filterText, len(m.filtered), len(m.entries))
 	}
 	return fmt.Sprintf("%d ports", len(m.filtered))
+}
+
+// statusRight signals that the list is live and refreshes on its own.
+func (m Model) statusRight() string {
+	return fmt.Sprintf("↻ %ds", int(refreshInterval.Seconds()))
 }
 
 func renderStatusBar(left, right string, width int) string {
