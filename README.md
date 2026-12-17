@@ -8,7 +8,19 @@ Port-first process manager TUI for macOS, Linux, and Windows.
 
 Install portui:
 
-macOS / Linux (Recommended):
+macOS (Recommended, Homebrew):
+
+```bash
+brew install edereagzi/tap/portui
+```
+
+Upgrade to a new release with:
+
+```bash
+brew upgrade portui
+```
+
+Linux (Recommended), or macOS without Homebrew:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/edereagzi/portui/main/install.sh | sh
@@ -71,6 +83,8 @@ portui update
 ```
 
 Self-update works when the current `portui` binary path is writable. On Windows, replacement is scheduled and completes after `portui` exits.
+
+If you installed with Homebrew, use `brew upgrade portui` instead so Homebrew keeps track of the installed version.
 
 ## Keybindings
 
