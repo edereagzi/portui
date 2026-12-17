@@ -9,7 +9,7 @@ type keyMap struct {
 	Enter     key.Binding
 	Kill      key.Binding
 	Search    key.Binding
-	Esc       key.Binding
+	Back      key.Binding
 	Confirm   key.Binding
 	Cancel    key.Binding
 	Quit      key.Binding
@@ -40,7 +40,7 @@ var Keys = keyMap{
 		key.WithKeys("/"),
 		key.WithHelp("/", "search/filter"),
 	),
-	Esc: key.NewBinding(
+	Back: key.NewBinding(
 		key.WithKeys("esc"),
 		key.WithHelp("esc", "back/cancel"),
 	),
@@ -84,6 +84,6 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.Up, k.Down, k.Enter},
 		{k.Kill, k.Confirm, k.Cancel},
 		{k.Search, k.Refresh},
-		{k.Help, k.Esc, k.Quit},
+		{k.Help, k.Back, k.Quit},
 	}
 }

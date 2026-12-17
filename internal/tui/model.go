@@ -116,10 +116,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusMsg = fmt.Sprintf("✓ Killed %s (PID %d)", msg.entry.ProcessName, msg.entry.PID)
 			m.statusIsErr = false
 		}
-		m.selectedEntry = nil
-		m.confirmImpactPorts = nil
-		m.state = stateTable
-		m.rebuildTable()
+		m.exitConfirmKill()
 		m.statusGeneration++
 		cmds := []tea.Cmd{statusClearCmd(m.statusGeneration)}
 		if m.scanInFlight {
@@ -174,151 +171,179 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.rebuildTable()
 		return m, nil
 	case tea.KeyPressMsg:
-		if key.Matches(msg, Keys.ForceQuit) {
-			return m, tea.Quit
-		}
-
-		if m.state == stateConfirmKill {
-			if key.Matches(msg, Keys.Cancel) {
-				m.selectedEntry = nil
-				m.confirmImpactPorts = nil
-				m.state = stateTable
-				m.rebuildTable()
-				return m, nil
-			}
-			if key.Matches(msg, Keys.Confirm) {
-				entry := *m.selectedEntry
-				m.statusMsg = fmt.Sprintf("Killing %s (PID %d)…", entry.ProcessName, entry.PID)
-				m.statusIsErr = false
-				m.statusGeneration++
-				return m, killProcessCmd(m.processService, entry)
-			}
-			// Every other key, including q, enter and ?, is ignored so a stray
-			// keystroke can't quit or confirm while the user decides.
-			return m, nil
-		}
-
-		// In search every key except esc, enter and force-quit goes to the filter,
-		// so no letter acts as a shortcut while the user types.
-		if m.state == stateSearch {
-			if key.Matches(msg, Keys.Esc) {
-				m.state = stateTable
-				m.filterText = ""
-				m.filterInput.Blur()
-				m.filterInput.SetValue("")
-				m.rebuildTable()
-				return m, nil
-			}
-			if key.Matches(msg, Keys.Enter) {
-				m.state = stateTable
-				m.filterInput.Blur()
-				return m, nil
-			}
-			updatedTI, cmd := m.filterInput.Update(msg)
-			m.filterInput = updatedTI
-			m.filterText = m.filterInput.Value()
-			m.rebuildTable()
-			return m, cmd
-		}
-
-		if key.Matches(msg, Keys.Help) {
-			m.showHelp = !m.showHelp
-			return m, nil
-		}
-
-		if m.showHelp {
-			if key.Matches(msg, Keys.Esc) || key.Matches(msg, Keys.Help) {
-				m.showHelp = false
-			}
-			return m, nil
-		}
-
-		if m.state == stateLoading || m.state == stateTable || m.state == stateDetail {
-			if key.Matches(msg, Keys.Quit) {
-				return m, tea.Quit
-			}
-		}
-
-		if m.state == stateDetail {
-			if key.Matches(msg, Keys.Esc) || key.Matches(msg, Keys.Enter) {
-				m.state = stateTable
-				m.detailInfo = nil
-				return m, nil
-			}
-			if key.Matches(msg, Keys.Kill) && m.selectedEntry != nil {
-				if isUnkillableEntry(m.selectedEntry) {
-					m.statusMsg = "✗ Kill not available for this entry on current OS"
-					m.statusIsErr = true
-					m.statusGeneration++
-					return m, statusClearCmd(m.statusGeneration)
-				}
-				m.confirmImpactPorts = impactedPortsByPID(m.entries, m.selectedEntry.PID)
-				m.state = stateConfirmKill
-				m.rebuildTable()
-				return m, nil
-			}
-			return m, nil
-		}
-
-		if m.state == stateTable {
-			if key.Matches(msg, Keys.Enter) {
-				entry := selectedPortEntry(m.filtered, m.table.SelectedRow())
-				if entry != nil {
-					if isUnkillableEntry(entry) {
-						m.statusMsg = formatUnkillableEntryInfo(entry)
-						m.statusIsErr = true
-						m.statusGeneration++
-						return m, statusClearCmd(m.statusGeneration)
-					}
-					entryCopy := *entry
-					m.selectedEntry = &entryCopy
-					m.detailInfo = nil
-					m.detailPID = entry.PID
-					m.detailReqID++
-					m.state = stateDetail
-					return m, loadProcessInfoCmd(m.processService, m.detailReqID, entry.PID)
-				}
-				return m, nil
-			}
-			if key.Matches(msg, Keys.Search) {
-				m.state = stateSearch
-				cmd := m.filterInput.Focus()
-				return m, cmd
-			}
-			if key.Matches(msg, Keys.Kill) {
-				entry := selectedPortEntry(m.filtered, m.table.SelectedRow())
-				if entry != nil {
-					if isUnkillableEntry(entry) {
-						m.statusMsg = "✗ Kill not available for this entry on current OS"
-						m.statusIsErr = true
-						m.statusGeneration++
-						return m, statusClearCmd(m.statusGeneration)
-					}
-					entryCopy := *entry
-					m.selectedEntry = &entryCopy
-					m.confirmImpactPorts = impactedPortsByPID(m.entries, entryCopy.PID)
-					m.state = stateConfirmKill
-					m.rebuildTable()
-				}
-				return m, nil
-			}
-			if key.Matches(msg, Keys.Refresh) {
-				if m.scanInFlight {
-					m.refreshNeeded = true
-					return m, nil
-				}
-				m.scanInFlight = true
-				return m, scanPortsCmd(m.scanner)
-			}
-			// Remaining keys go to the table, which handles its own navigation
-			// keymap (j/k, g/G, Home/End, PgUp/PgDn, ctrl+u/d) and ignores the rest.
-			updatedTable, cmd := m.table.Update(msg)
-			m.table = updatedTable
-			return m, cmd
-		}
+		return m.handleKey(msg)
 	}
 
 	return m, nil
+}
+
+// handleKey routes a key press. ctrl+c quits from every screen. The kill
+// confirmation and search take every other key for themselves; the remaining
+// screens (loading, table, detail) share the help overlay and q to quit.
+func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if key.Matches(msg, Keys.ForceQuit) {
+		return m, tea.Quit
+	}
+
+	switch m.state {
+	case stateConfirmKill:
+		return m.confirmKillKey(msg)
+	case stateSearch:
+		return m.searchKey(msg)
+	}
+
+	if key.Matches(msg, Keys.Help) {
+		m.showHelp = !m.showHelp
+		return m, nil
+	}
+	if m.showHelp {
+		if key.Matches(msg, Keys.Back) {
+			m.showHelp = false
+		}
+		return m, nil
+	}
+	if key.Matches(msg, Keys.Quit) {
+		return m, tea.Quit
+	}
+
+	switch m.state {
+	case stateDetail:
+		return m.detailKey(msg)
+	case stateTable:
+		return m.tableKey(msg)
+	}
+	return m, nil
+}
+
+// confirmKillKey honors only Confirm and Cancel. Every other key, including q,
+// enter and ?, is ignored so a stray keystroke can't quit or confirm while the
+// user decides.
+func (m Model) confirmKillKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case key.Matches(msg, Keys.Cancel):
+		m.exitConfirmKill()
+		return m, nil
+	case key.Matches(msg, Keys.Confirm):
+		entry := *m.selectedEntry
+		m.statusMsg = fmt.Sprintf("Killing %s (PID %d)…", entry.ProcessName, entry.PID)
+		m.statusIsErr = false
+		m.statusGeneration++
+		return m, killProcessCmd(m.processService, entry)
+	}
+	return m, nil
+}
+
+// searchKey sends every key except esc and enter to the filter, so no letter
+// acts as a shortcut while the user types.
+func (m Model) searchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case key.Matches(msg, Keys.Back):
+		m.closeSearch(true)
+		return m, nil
+	case key.Matches(msg, Keys.Enter):
+		m.closeSearch(false)
+		return m, nil
+	}
+	updatedTI, cmd := m.filterInput.Update(msg)
+	m.filterInput = updatedTI
+	m.filterText = m.filterInput.Value()
+	m.rebuildTable()
+	return m, cmd
+}
+
+func (m Model) detailKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if key.Matches(msg, Keys.Back) || key.Matches(msg, Keys.Enter) {
+		m.state = stateTable
+		m.detailInfo = nil
+		return m, nil
+	}
+	if key.Matches(msg, Keys.Kill) && m.selectedEntry != nil {
+		if isUnkillableEntry(m.selectedEntry) {
+			m.statusMsg = "✗ Kill not available for this entry on current OS"
+			m.statusIsErr = true
+			m.statusGeneration++
+			return m, statusClearCmd(m.statusGeneration)
+		}
+		m.confirmImpactPorts = impactedPortsByPID(m.entries, m.selectedEntry.PID)
+		m.state = stateConfirmKill
+		m.rebuildTable()
+	}
+	return m, nil
+}
+
+func (m Model) tableKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case key.Matches(msg, Keys.Enter):
+		entry := selectedPortEntry(m.filtered, m.table.SelectedRow())
+		if entry == nil {
+			return m, nil
+		}
+		if isUnkillableEntry(entry) {
+			m.statusMsg = formatUnkillableEntryInfo(entry)
+			m.statusIsErr = true
+			m.statusGeneration++
+			return m, statusClearCmd(m.statusGeneration)
+		}
+		entryCopy := *entry
+		m.selectedEntry = &entryCopy
+		m.detailInfo = nil
+		m.detailPID = entry.PID
+		m.detailReqID++
+		m.state = stateDetail
+		return m, loadProcessInfoCmd(m.processService, m.detailReqID, entry.PID)
+	case key.Matches(msg, Keys.Search):
+		m.state = stateSearch
+		return m, m.filterInput.Focus()
+	case key.Matches(msg, Keys.Kill):
+		entry := selectedPortEntry(m.filtered, m.table.SelectedRow())
+		if entry == nil {
+			return m, nil
+		}
+		if isUnkillableEntry(entry) {
+			m.statusMsg = "✗ Kill not available for this entry on current OS"
+			m.statusIsErr = true
+			m.statusGeneration++
+			return m, statusClearCmd(m.statusGeneration)
+		}
+		entryCopy := *entry
+		m.selectedEntry = &entryCopy
+		m.confirmImpactPorts = impactedPortsByPID(m.entries, entryCopy.PID)
+		m.state = stateConfirmKill
+		m.rebuildTable()
+		return m, nil
+	case key.Matches(msg, Keys.Refresh):
+		if m.scanInFlight {
+			m.refreshNeeded = true
+			return m, nil
+		}
+		m.scanInFlight = true
+		return m, scanPortsCmd(m.scanner)
+	}
+	// Remaining keys go to the table, which handles its own navigation
+	// keymap (j/k, g/G, Home/End, PgUp/PgDn, ctrl+u/d) and ignores the rest.
+	updatedTable, cmd := m.table.Update(msg)
+	m.table = updatedTable
+	return m, cmd
+}
+
+// exitConfirmKill closes the kill confirmation and returns to the table.
+func (m *Model) exitConfirmKill() {
+	m.selectedEntry = nil
+	m.confirmImpactPorts = nil
+	m.state = stateTable
+	m.rebuildTable()
+}
+
+// closeSearch leaves search for the table. With clear it also drops the
+// filter; without it the filter stays applied.
+func (m *Model) closeSearch(clear bool) {
+	m.state = stateTable
+	m.filterInput.Blur()
+	if clear {
+		m.filterText = ""
+		m.filterInput.SetValue("")
+		m.rebuildTable()
+	}
 }
 
 func (m Model) View() tea.View {
