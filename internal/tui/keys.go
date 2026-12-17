@@ -4,15 +4,16 @@ import "charm.land/bubbles/v2/key"
 
 // keyMap defines all keyboard shortcuts for portui.
 type keyMap struct {
-	Up      key.Binding
-	Down    key.Binding
-	Enter   key.Binding
-	Kill    key.Binding
-	Search  key.Binding
-	Esc     key.Binding
-	Quit    key.Binding
-	Help    key.Binding
-	Refresh key.Binding
+	Up        key.Binding
+	Down      key.Binding
+	Enter     key.Binding
+	Kill      key.Binding
+	Search    key.Binding
+	Esc       key.Binding
+	Quit      key.Binding
+	ForceQuit key.Binding
+	Help      key.Binding
+	Refresh   key.Binding
 }
 
 // Keys is the application-wide keymap.
@@ -41,9 +42,16 @@ var Keys = keyMap{
 		key.WithKeys("esc"),
 		key.WithHelp("esc", "back/cancel"),
 	),
+	// Quit only applies on the loading, table and detail screens, so q can be
+	// typed into search and is ignored on the kill confirmation.
 	Quit: key.NewBinding(
-		key.WithKeys("q", "ctrl+c"),
-		key.WithHelp("q", "quit"),
+		key.WithKeys("q"),
+		key.WithHelp("q/ctrl+c", "quit"),
+	),
+	// ForceQuit works from every screen.
+	ForceQuit: key.NewBinding(
+		key.WithKeys("ctrl+c"),
+		key.WithHelp("ctrl+c", "quit"),
 	),
 	Help: key.NewBinding(
 		key.WithKeys("?"),

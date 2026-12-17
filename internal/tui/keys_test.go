@@ -1,0 +1,93 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/edereagzi/portui/internal/types"
+)
+
+// Key-press helpers that mirror what the terminal actually sends.
+
+func keyRune(r rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: r, Text: string(r)}
+}
+
+func keyShifted(r rune, upper rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: r, ShiftedCode: upper, Mod: tea.ModShift, Text: string(upper)}
+}
+
+func keyCtrlC() tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
+}
+
+func keyEsc() tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: tea.KeyEscape}
+}
+
+func keyEnter() tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: tea.KeyEnter}
+}
+
+// press feeds keys to the model one by one and returns the final model and
+// the command returned by the last key.
+func press(t *testing.T, m Model, keys ...tea.KeyPressMsg) (Model, tea.Cmd) {
+	t.Helper()
+	var cmd tea.Cmd
+	for _, k := range keys {
+		var updated tea.Model
+		updated, cmd = m.Update(k)
+		m = updated.(Model)
+	}
+	return m, cmd
+}
+
+// isQuit reports whether cmd quits the program.
+func isQuit(cmd tea.Cmd) bool {
+	if cmd == nil {
+		return false
+	}
+	_, ok := cmd().(tea.QuitMsg)
+	return ok
+}
+
+func viewOf(m Model) string {
+	return m.View().Content
+}
+
+func keysTestEntries() []types.PortEntry {
+	return []types.PortEntry{
+		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", LocalAddr: "0.0.0.0"},
+		{Port: 6333, Protocol: "tcp", PID: 5555, ProcessName: "qdrant", User: "eray", LocalAddr: "127.0.0.1"},
+		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", LocalAddr: "127.0.0.1"},
+	}
+}
+
+func newKeysTestModel(svc *mockProcessServiceKill) Model {
+	m := New(mockScanner{}, svc)
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	updated, _ = updated.(Model).Update(portsLoadedMsg{entries: keysTestEntries()})
+	return updated.(Model)
+}
+
+func TestSearchTypingQGoesIntoFilterAndDoesNotQuit(t *testing.T) {
+	m := newKeysTestModel(&mockProcessServiceKill{})
+
+	m, cmd := press(t, m, keyRune('/'), keyRune('q'))
+
+	if isQuit(cmd) {
+		t.Fatal("typing q in search must not quit")
+	}
+	v := viewOf(m)
+	if !strings.Contains(v, "qdrant") {
+		t.Fatalf("expected qdrant to match filter %q, got view:\n%s", "q", v)
+	}
+	if strings.Contains(v, "api-server") {
+		t.Fatalf("expected api-server to be filtered out by %q, got view:\n%s", "q", v)
+	}
+	if !strings.Contains(v, `Filter: "q"`) {
+		t.Fatalf("expected filter indicator for %q, got view:\n%s", "q", v)
+	}
+}

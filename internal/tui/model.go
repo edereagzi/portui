@@ -174,6 +174,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.rebuildTable()
 		return m, nil
 	case tea.KeyPressMsg:
+		if key.Matches(msg, Keys.ForceQuit) {
+			return m, tea.Quit
+		}
+
 		if key.Matches(msg, Keys.Help) {
 			m.showHelp = !m.showHelp
 			return m, nil
@@ -186,8 +190,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		if key.Matches(msg, Keys.Quit) {
-			return m, tea.Quit
+		if m.state == stateLoading || m.state == stateTable || m.state == stateDetail {
+			if key.Matches(msg, Keys.Quit) {
+				return m, tea.Quit
+			}
 		}
 
 		if m.state == stateDetail {
