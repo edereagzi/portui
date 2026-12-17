@@ -63,9 +63,31 @@ func parseLsofLine(line string) (types.PortEntry, bool) {
 		Port:        uint16(port64),
 		Protocol:    "tcp",
 		PID:         int32(pid64),
-		ProcessName: fields[0],
+		ProcessName: decodeLsofCommand(fields[0]),
 		User:        fields[2],
 		State:       "LISTEN",
 		LocalAddr:   localAddr,
 	}, true
+}
+
+// decodeLsofCommand turns lsof's \xNN escapes in the COMMAND column back into
+// raw bytes. lsof prints a space there as \x20 so the name stays one field.
+func decodeLsofCommand(command string) string {
+	if !strings.Contains(command, `\x`) {
+		return command
+	}
+
+	var b strings.Builder
+	b.Grow(len(command))
+	for i := 0; i < len(command); i++ {
+		if command[i] == '\\' && i+3 < len(command) && command[i+1] == 'x' {
+			if v, err := strconv.ParseUint(command[i+2:i+4], 16, 8); err == nil {
+				b.WriteByte(byte(v))
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(command[i])
+	}
+	return b.String()
 }
