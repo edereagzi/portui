@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -255,6 +256,23 @@ func TestStatusBarShowsAutoRefreshIndicator(t *testing.T) {
 	v := m.View()
 	if !strings.Contains(v.Content, "↻ 3s") {
 		t.Fatalf("expected auto-refresh indicator in status bar, got %q", v.Content)
+	}
+}
+
+var sgrPattern = regexp.MustCompile("\x1b\\[([0-9;]*)m")
+
+func TestStatusBarFollowsTerminalBackground(t *testing.T) {
+	bar := renderStatusBar("25 ports", "↻ 3s", 40)
+
+	for _, match := range sgrPattern.FindAllStringSubmatch(bar, -1) {
+		if strings.Contains(";"+match[1], ";48;") {
+			t.Fatalf("status bar should not set a background color, got SGR %q in %q", match[0], bar)
+		}
+	}
+
+	want := " 25 ports" + strings.Repeat(" ", 26) + "↻ 3s "
+	if got := sgrPattern.ReplaceAllString(bar, ""); got != want {
+		t.Fatalf("status bar layout changed:\n got %q\nwant %q", got, want)
 	}
 }
 
