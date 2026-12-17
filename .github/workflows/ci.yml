@@ -33,10 +33,25 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # setup-go's go-version-file takes the go directive verbatim, so a
+      # `go 1.26.0` line (which go mod tidy writes) would pin that exact,
+      # possibly vulnerable, patch release. Pass only major.minor so
+      # check-latest resolves the newest patch release of that line.
+      - name: Read Go version from go.mod
+        id: go-version
+        shell: bash
+        run: |
+          version="$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod)"
+          if [ -z "$version" ]; then
+            echo "::error file=go.mod::No go directive found in go.mod"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: ${{ steps.go-version.outputs.version }}
           check-latest: true
           cache: true
 
@@ -62,10 +77,25 @@ jobs:
         with:
           fetch-depth: 0
 
+      # setup-go's go-version-file takes the go directive verbatim, so a
+      # `go 1.26.0` line (which go mod tidy writes) would pin that exact,
+      # possibly vulnerable, patch release. Pass only major.minor so
+      # check-latest resolves the newest patch release of that line.
+      - name: Read Go version from go.mod
+        id: go-version
+        shell: bash
+        run: |
+          version="$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod)"
+          if [ -z "$version" ]; then
+            echo "::error file=go.mod::No go directive found in go.mod"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: ${{ steps.go-version.outputs.version }}
           check-latest: true
           cache: true
 
