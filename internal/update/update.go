@@ -24,11 +24,28 @@ const repo = "edereagzi/portui"
 
 var httpClient = &http.Client{Timeout: 30 * time.Second}
 
+// executablePath locates the running executable. Tests swap it to simulate
+// different install locations.
+var executablePath = os.Executable
+
+// ErrManagedByHomebrew is returned by Run when the running executable lives
+// inside a Homebrew Cellar or Caskroom. Homebrew owns that binary, so it must
+// be upgraded with `brew upgrade portui` instead.
+var ErrManagedByHomebrew = errors.New("portui is managed by Homebrew")
+
 type githubRelease struct {
 	TagName string `json:"tag_name"`
 }
 
 func Run(currentVersion string) (string, bool, error) {
+	managed, err := managedByHomebrew()
+	if err != nil {
+		return "", false, err
+	}
+	if managed {
+		return "", false, ErrManagedByHomebrew
+	}
+
 	osName, arch, err := platform()
 	if err != nil {
 		return "", false, err
@@ -76,6 +93,24 @@ func Run(currentVersion string) (string, bool, error) {
 	}
 
 	return latestTag, true, nil
+}
+
+// managedByHomebrew reports whether the running executable, after following
+// symlinks, sits inside a Homebrew Cellar or Caskroom. It does no network I/O.
+func managedByHomebrew() (bool, error) {
+	exePath, err := executablePath()
+	if err != nil {
+		return false, fmt.Errorf("locate executable: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
+		exePath = resolved
+	}
+	for _, part := range strings.Split(filepath.ToSlash(exePath), "/") {
+		if part == "Cellar" || part == "Caskroom" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func latestTag() (string, error) {
