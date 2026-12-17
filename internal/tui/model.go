@@ -179,14 +179,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		if m.state == stateConfirmKill {
-			if key.Matches(msg, Keys.Esc) || msg.Text == "n" {
+			if key.Matches(msg, Keys.Cancel) {
 				m.selectedEntry = nil
 				m.confirmImpactPorts = nil
 				m.state = stateTable
 				m.rebuildTable()
 				return m, nil
 			}
-			if msg.Text == "y" {
+			if key.Matches(msg, Keys.Confirm) {
 				entry := *m.selectedEntry
 				m.statusMsg = fmt.Sprintf("Killing %s (PID %d)…", entry.ProcessName, entry.PID)
 				m.statusIsErr = false

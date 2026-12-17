@@ -10,6 +10,8 @@ type keyMap struct {
 	Kill      key.Binding
 	Search    key.Binding
 	Esc       key.Binding
+	Confirm   key.Binding
+	Cancel    key.Binding
 	Quit      key.Binding
 	ForceQuit key.Binding
 	Help      key.Binding
@@ -41,6 +43,14 @@ var Keys = keyMap{
 	Esc: key.NewBinding(
 		key.WithKeys("esc"),
 		key.WithHelp("esc", "back/cancel"),
+	),
+	Confirm: key.NewBinding(
+		key.WithKeys("y", "Y"),
+		key.WithHelp("y", "confirm kill"),
+	),
+	Cancel: key.NewBinding(
+		key.WithKeys("n", "N", "esc"),
+		key.WithHelp("n/esc", "cancel kill"),
 	),
 	// Quit only applies on the loading, table and detail screens, so q can be
 	// typed into search and is ignored on the kill confirmation.

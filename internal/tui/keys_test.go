@@ -194,3 +194,67 @@ func TestKillConfirmationIgnoresQAndEnterAndOtherKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestKillConfirmationConfirmKeysIssueKill(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  tea.KeyPressMsg
+	}{
+		{"y", keyRune('y')},
+		{"Y", keyShifted('y', 'Y')},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &mockProcessServiceKill{}
+			m := newKeysTestModel(svc)
+			// Table is sorted by port, so the cursor starts on postgres (5432).
+			m, _ = press(t, m, keyRune('x'))
+
+			m, cmd := press(t, m, tc.key)
+			if cmd == nil {
+				t.Fatalf("expected %s to issue a kill command", tc.name)
+			}
+			if _, ok := cmd().(killResultMsg); !ok {
+				t.Fatalf("expected %s to issue a kill, got command returning %T", tc.name, cmd())
+			}
+			if len(svc.killedPIDs) != 1 || svc.killedPIDs[0] != 4321 {
+				t.Fatalf("expected PID 4321 to be killed, got %v", svc.killedPIDs)
+			}
+			if !strings.Contains(viewOf(m), "Killing postgres (PID 4321)") {
+				t.Fatalf("expected pending kill status, got:\n%s", viewOf(m))
+			}
+		})
+	}
+}
+
+func TestKillConfirmationCancelKeysReturnToTable(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  tea.KeyPressMsg
+	}{
+		{"n", keyRune('n')},
+		{"N", keyShifted('n', 'N')},
+		{"esc", keyEsc()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &mockProcessServiceKill{}
+			m := newKeysTestModel(svc)
+			m, _ = press(t, m, keyRune('x'))
+
+			m, cmd := press(t, m, tc.key)
+
+			if cmd != nil {
+				t.Fatalf("expected %s to cancel without a command, got command returning %T", tc.name, cmd())
+			}
+			if len(svc.killedPIDs) != 0 {
+				t.Fatalf("expected no kill after %s, got %v", tc.name, svc.killedPIDs)
+			}
+			v := viewOf(m)
+			if strings.Contains(v, confirmPrompt) {
+				t.Fatalf("expected confirmation to close after %s, got:\n%s", tc.name, v)
+			}
+			if !strings.Contains(v, "3 ports") || !strings.Contains(v, "x: kill") {
+				t.Fatalf("expected table after %s, got:\n%s", tc.name, v)
+			}
+		})
+	}
+}
