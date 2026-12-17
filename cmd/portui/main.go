@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -36,6 +37,10 @@ func main() {
 	args := flag.Args()
 	if len(args) > 0 && args[0] == "update" {
 		latest, updated, err := update.Run(version)
+		if errors.Is(err, update.ErrManagedByHomebrew) {
+			fmt.Fprintln(os.Stderr, "portui is managed by Homebrew; run `brew upgrade portui` to update")
+			os.Exit(1)
+		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: update failed: %v\n", err)
 			os.Exit(1)
