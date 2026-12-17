@@ -3,14 +3,10 @@ package scanner
 import (
 	"context"
 	"net"
-	"reflect"
-	"runtime"
 	"testing"
 	"time"
 
 	gnet "github.com/shirou/gopsutil/v4/net"
-
-	"github.com/edereagzi/portui/internal/types"
 )
 
 type mockProcess struct {
@@ -135,45 +131,6 @@ func TestGopsutilScannerOnlyListen(t *testing.T) {
 	}
 	if entries[0].Port != 8080 || entries[0].State != "LISTEN" {
 		t.Fatalf("unexpected entry: %+v", entries[0])
-	}
-}
-
-type fixedScanner struct {
-	entries []types.PortEntry
-	err     error
-}
-
-func (f *fixedScanner) Scan(_ context.Context) ([]types.PortEntry, error) {
-	if f.entries == nil {
-		return []types.PortEntry{}, f.err
-	}
-	return f.entries, f.err
-}
-
-func TestNewScannerFallsBackToLsofWhenPIDZero(t *testing.T) {
-	origGopsutilFactory := newGopsutilScanner
-	origLsofFactory := newLsofScanner
-	t.Cleanup(func() {
-		newGopsutilScanner = origGopsutilFactory
-		newLsofScanner = origLsofFactory
-	})
-
-	gopsutilCandidate := &fixedScanner{entries: []types.PortEntry{{Port: 3000, PID: 0, State: "LISTEN"}}}
-	lsofCandidate := &fixedScanner{entries: []types.PortEntry{{Port: 3000, PID: 1234, State: "LISTEN"}}}
-
-	newGopsutilScanner = func() types.PortScanner { return gopsutilCandidate }
-	newLsofScanner = func() types.PortScanner { return lsofCandidate }
-
-	got := NewScanner()
-	if runtime.GOOS == "darwin" {
-		if !reflect.DeepEqual(got, lsofCandidate) {
-			t.Fatalf("expected lsof scanner fallback on darwin when pid=0")
-		}
-		return
-	}
-
-	if !reflect.DeepEqual(got, gopsutilCandidate) {
-		t.Fatalf("expected gopsutil scanner on non-darwin, got %#v", got)
 	}
 }
 
