@@ -4,14 +4,13 @@ import "charm.land/lipgloss/v2"
 
 // Color palette — port/network themed
 var (
-	colorBlue    = lipgloss.Color("#4A9EFF")
-	colorCyan    = lipgloss.Color("#00D4AA")
-	colorRed     = lipgloss.Color("#FF5555")
-	colorGray    = lipgloss.Color("#6C7086")
-	colorDark    = lipgloss.Color("#1E1E2E")
-	colorGreen   = lipgloss.Color("#50FA7B")
-	colorWhite   = lipgloss.Color("#CDD6F4")
-	colorSurface = lipgloss.Color("#313244")
+	colorBlue  = lipgloss.Color("#4A9EFF")
+	colorCyan  = lipgloss.Color("#00D4AA")
+	colorRed   = lipgloss.Color("#FF5555")
+	colorGray  = lipgloss.Color("#6C7086")
+	colorDark  = lipgloss.Color("#1E1E2E")
+	colorGreen = lipgloss.Color("#50FA7B")
+	colorWhite = lipgloss.Color("#CDD6F4")
 )
 
 // AppTitle is the styled application name shown in the header.
@@ -36,7 +35,6 @@ var (
 
 	StatusBarStyle = lipgloss.NewStyle().
 			Foreground(colorGray).
-			Background(colorSurface).
 			Padding(0, 1)
 
 	DetailPanelStyle = lipgloss.NewStyle().
