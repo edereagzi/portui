@@ -7,9 +7,19 @@ on:
       - "feature/**"
       - "task/**"
   pull_request:
+  # Lets other workflows (release.yml) run the exact same checks.
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  GORELEASER_VERSION: "~> v2"
+  GOVULNCHECK_VERSION: v1.11.0
 
 jobs:
   test:
+    name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -23,14 +33,106 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # setup-go's go-version-file takes the go directive verbatim, so a
+      # `go 1.26.0` line (which go mod tidy writes) would pin that exact,
+      # possibly vulnerable, patch release. Pass only major.minor so
+      # check-latest resolves the newest patch release of that line.
+      - name: Read Go version from go.mod
+        id: go-version
+        shell: bash
+        run: |
+          version="$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod)"
+          if [ -z "$version" ]; then
+            echo "::error file=go.mod::No go directive found in go.mod"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: ${{ steps.go-version.outputs.version }}
+          check-latest: true
           cache: true
 
-      - name: Run tests
-        run: go test ./...
+      - name: Vet
+        run: go vet ./...
 
-      - name: Build binaries
+      - name: Test with race detector
+        # The race detector needs cgo.
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race ./...
+
+      - name: Build
         run: go build ./...
+
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # setup-go's go-version-file takes the go directive verbatim, so a
+      # `go 1.26.0` line (which go mod tidy writes) would pin that exact,
+      # possibly vulnerable, patch release. Pass only major.minor so
+      # check-latest resolves the newest patch release of that line.
+      - name: Read Go version from go.mod
+        id: go-version
+        shell: bash
+        run: |
+          version="$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod)"
+          if [ -z "$version" ]; then
+            echo "::error file=go.mod::No go directive found in go.mod"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.go-version.outputs.version }}
+          check-latest: true
+          cache: true
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files are not gofmt-formatted:"
+            echo "$unformatted"
+            for f in $unformatted; do
+              echo "::error file=$f::File is not gofmt-formatted. Run: gofmt -w $f"
+            done
+            exit 1
+          fi
+
+      - name: Check go.mod/go.sum are tidy
+        run: |
+          go mod tidy
+          if ! git diff --exit-code -- go.mod go.sum; then
+            echo "::error::go.mod/go.sum are not tidy. Run: go mod tidy"
+            exit 1
+          fi
+
+      - name: Check for reachable vulnerabilities
+        # Default (symbol) mode fails only when our code calls vulnerable symbols.
+        run: go run golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }} ./...
+
+      - name: Validate GoReleaser config
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: ${{ env.GORELEASER_VERSION }}
+          args: check
+
+      - name: Snapshot build of all release targets
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: ${{ env.GORELEASER_VERSION }}
+          args: release --snapshot --clean
+        env:
+          CGO_ENABLED: 0
