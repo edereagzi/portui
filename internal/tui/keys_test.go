@@ -343,3 +343,20 @@ func TestSearchFooterOnlyAdvertisesCtrlCForQuit(t *testing.T) {
 		t.Fatalf("expected search footer to advertise ctrl+c: quit, got:\n%s", v)
 	}
 }
+
+func TestHelpOverlaySwallowsQButCtrlCQuits(t *testing.T) {
+	m := newKeysTestModel(&mockProcessServiceKill{})
+
+	m, cmd := press(t, m, keyRune('?'), keyRune('q'))
+	if isQuit(cmd) {
+		t.Fatal("q on the help overlay must be swallowed, as before")
+	}
+	if !strings.Contains(viewOf(m), "Keybindings") {
+		t.Fatalf("expected help overlay to stay open, got:\n%s", viewOf(m))
+	}
+
+	_, cmd = press(t, m, keyCtrlC())
+	if !isQuit(cmd) {
+		t.Fatal("expected ctrl+c to quit from the help overlay")
+	}
+}
