@@ -29,41 +29,40 @@ func NewScanner() types.PortScanner {
 	if lsof == nil {
 		return primary
 	}
-	return &adaptiveScanner{strategies: [2]types.PortScanner{primary, lsof}}
+	return &adaptiveScanner{preferred: primary, fallback: lsof}
 }
 
 // adaptiveScanner picks between two strategies on every scan. It tries the
 // preferred strategy first and falls back to the other one in the same scan
 // when the result is unusable; a fallback that works becomes preferred.
 type adaptiveScanner struct {
-	strategies [2]types.PortScanner
-
 	mu        sync.Mutex
-	preferred int
+	preferred types.PortScanner
+	fallback  types.PortScanner
 }
 
 func (s *adaptiveScanner) Scan(ctx context.Context) ([]types.PortEntry, error) {
 	s.mu.Lock()
-	first := s.preferred
+	preferred, fallback := s.preferred, s.fallback
 	s.mu.Unlock()
-	second := 1 - first
 
-	entries, err := s.strategies[first].Scan(ctx)
+	entries, err := preferred.Scan(ctx)
 	if usable(entries, err) {
 		return entries, nil
 	}
 
-	otherEntries, otherErr := s.strategies[second].Scan(ctx)
-	if usable(otherEntries, otherErr) {
+	fallbackEntries, fallbackErr := fallback.Scan(ctx)
+	if usable(fallbackEntries, fallbackErr) {
+		// Assign rather than toggle, so concurrent scans agree on the outcome.
 		s.mu.Lock()
-		s.preferred = second
+		s.preferred, s.fallback = fallback, preferred
 		s.mu.Unlock()
-		return otherEntries, nil
+		return fallbackEntries, nil
 	}
 
 	// Both unusable: the preferred strategy stays, and its result wins unless it errored.
-	if err != nil && otherErr == nil {
-		return otherEntries, nil
+	if err != nil && fallbackErr == nil {
+		return fallbackEntries, nil
 	}
 	return entries, err
 }
