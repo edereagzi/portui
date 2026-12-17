@@ -198,6 +198,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
+		// In search every key except esc, enter and force-quit goes to the filter,
+		// so no letter acts as a shortcut while the user types.
+		if m.state == stateSearch {
+			if key.Matches(msg, Keys.Esc) {
+				m.state = stateTable
+				m.filterText = ""
+				m.filterInput.Blur()
+				m.filterInput.SetValue("")
+				m.rebuildTable()
+				return m, nil
+			}
+			if key.Matches(msg, Keys.Enter) {
+				m.state = stateTable
+				m.filterInput.Blur()
+				return m, nil
+			}
+			updatedTI, cmd := m.filterInput.Update(msg)
+			m.filterInput = updatedTI
+			m.filterText = m.filterInput.Value()
+			m.rebuildTable()
+			return m, cmd
+		}
+
 		if key.Matches(msg, Keys.Help) {
 			m.showHelp = !m.showHelp
 			return m, nil
@@ -291,27 +314,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// keymap (j/k, g/G, Home/End, PgUp/PgDn, ctrl+u/d) and ignores the rest.
 			updatedTable, cmd := m.table.Update(msg)
 			m.table = updatedTable
-			return m, cmd
-		}
-
-		if m.state == stateSearch {
-			if key.Matches(msg, Keys.Esc) {
-				m.state = stateTable
-				m.filterText = ""
-				m.filterInput.Blur()
-				m.filterInput.SetValue("")
-				m.rebuildTable()
-				return m, nil
-			}
-			if key.Matches(msg, Keys.Enter) {
-				m.state = stateTable
-				m.filterInput.Blur()
-				return m, nil
-			}
-			updatedTI, cmd := m.filterInput.Update(msg)
-			m.filterInput = updatedTI
-			m.filterText = m.filterInput.Value()
-			m.rebuildTable()
 			return m, cmd
 		}
 	}

@@ -258,3 +258,39 @@ func TestKillConfirmationCancelKeysReturnToTable(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchSendsEveryPrintableKeyToFilter(t *testing.T) {
+	m := newKeysTestModel(&mockProcessServiceKill{})
+
+	m, cmd := press(t, m, keyRune('/'), keyRune('q'), keyRune('?'), keyRune('x'), keyRune('r'), keyRune('/'), keyShifted('y', 'Y'))
+
+	if isQuit(cmd) {
+		t.Fatal("typing in search must not quit")
+	}
+	v := viewOf(m)
+	if want := `Filter: "q?xr/Y"`; !strings.Contains(v, want) {
+		t.Fatalf("expected %s in view, got:\n%s", want, v)
+	}
+	if strings.Contains(v, "Keybindings") {
+		t.Fatalf("expected ? in search not to open help, got:\n%s", v)
+	}
+}
+
+func TestSearchEnterKeepsFilterAndEscClearsIt(t *testing.T) {
+	m := newKeysTestModel(&mockProcessServiceKill{})
+
+	m, _ = press(t, m, keyRune('/'), keyRune('q'), keyEnter())
+	v := viewOf(m)
+	if !strings.Contains(v, `Filter: "q"`) || strings.Contains(v, "api-server") {
+		t.Fatalf("expected enter to keep filter %q, got:\n%s", "q", v)
+	}
+	if !strings.Contains(v, "x: kill") {
+		t.Fatalf("expected enter to return to the table, got:\n%s", v)
+	}
+
+	m, _ = press(t, m, keyRune('/'), keyEsc())
+	v = viewOf(m)
+	if strings.Contains(v, "Filter:") || !strings.Contains(v, "api-server") || !strings.Contains(v, "3 ports") {
+		t.Fatalf("expected esc to clear the filter and show every Listener, got:\n%s", v)
+	}
+}
