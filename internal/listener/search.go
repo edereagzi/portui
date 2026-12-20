@@ -7,7 +7,8 @@ import (
 	"strings"
 )
 
-// Search returns the Listeners matching query, sorted by port.
+// Search returns the Listeners matching query, sorted by port, then Bind
+// Address, then PID, so rows with equal ports keep a stable order.
 //
 // An empty query matches everything. A query with no operator token is a
 // case-insensitive substring match against port, process name, PID prefix,
@@ -39,8 +40,15 @@ func Search(ls []Listener, query string) []Listener {
 		}
 	}
 
-	sort.Slice(result, func(i, j int) bool {
-		return result[i].Port < result[j].Port
+	sort.SliceStable(result, func(i, j int) bool {
+		a, b := result[i], result[j]
+		if a.Port != b.Port {
+			return a.Port < b.Port
+		}
+		if ah, bh := a.BindHost(), b.BindHost(); ah != bh {
+			return ah < bh
+		}
+		return a.PID < b.PID
 	})
 
 	return result
