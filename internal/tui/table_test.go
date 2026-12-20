@@ -13,7 +13,7 @@ func TestBuildTableColumnOrder(t *testing.T) {
 		PID:         1234,
 		ProcessName: "api-server",
 		User:        "eray",
-		LocalAddr:   "127.0.0.1:8080",
+		BindAddress: "127.0.0.1",
 	}}
 
 	tbl := buildTable(entries, 0, 0)

@@ -79,7 +79,7 @@ func renderDetailPanel(info *process.Info, entry *listener.Listener, width int) 
 		fmt.Sprintf("%-8s %s", "User:", info.User),
 		fmt.Sprintf("%-8s %s", "Memory:", formatMemory(info.MemoryRSS)),
 		fmt.Sprintf("%-8s %d (%s)", "Port:", entry.Port, entry.Protocol),
-		fmt.Sprintf("%-8s %s", "Address:", entry.LocalAddr),
+		fmt.Sprintf("%-8s %s", "Address:", entry.Address()),
 		fmt.Sprintf("%-8s %s", "Uptime:", formatUptime(info.CreateTime)),
 	)
 

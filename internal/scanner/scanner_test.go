@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"reflect"
+	"syscall"
 	"testing"
 	"time"
 
@@ -67,7 +68,7 @@ func TestParseLsofOutputIPv4Localhost(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
 	}
-	if entries[0].Port != 8080 || entries[0].PID != 5678 || entries[0].LocalAddr != "127.0.0.1:8080" {
+	if entries[0].Port != 8080 || entries[0].PID != 5678 || entries[0].BindAddress != "127.0.0.1" {
 		t.Fatalf("unexpected entry: %+v", entries[0])
 	}
 }
@@ -79,8 +80,39 @@ func TestParseLsofOutputIPv6(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
 	}
-	if entries[0].Port != 443 || entries[0].PID != 9999 || entries[0].LocalAddr != "[::1]:443" {
+	if entries[0].Port != 443 || entries[0].PID != 9999 || entries[0].BindAddress != "::1" {
 		t.Fatalf("unexpected entry: %+v", entries[0])
+	}
+}
+
+// lsof prints both the IPv4 and the IPv6 wildcard as *; only the TYPE column
+// tells them apart.
+func TestParseLsofOutputNormalizesBindAddress(t *testing.T) {
+	tests := []struct {
+		name       string
+		line       string
+		wantBind   string
+		wantFamily listener.Family
+	}{
+		{name: "IPv4 wildcard", line: "node 1 eray 21u IPv4 0x1 0t0 TCP *:3000 (LISTEN)", wantBind: "0.0.0.0", wantFamily: listener.IPv4},
+		{name: "IPv6 wildcard", line: "node 1 eray 22u IPv6 0x2 0t0 TCP *:3000 (LISTEN)", wantBind: "::", wantFamily: listener.IPv6},
+		{name: "IPv4 loopback", line: "node 1 eray 23u IPv4 0x3 0t0 TCP 127.0.0.1:3000 (LISTEN)", wantBind: "127.0.0.1", wantFamily: listener.IPv4},
+		{name: "bracketed IPv6 loopback", line: "node 1 eray 24u IPv6 0x4 0t0 TCP [::1]:3000 (LISTEN)", wantBind: "::1", wantFamily: listener.IPv6},
+		{name: "bracketed IPv6 wildcard", line: "node 1 eray 25u IPv6 0x5 0t0 TCP [::]:3000 (LISTEN)", wantBind: "::", wantFamily: listener.IPv6},
+		{name: "non-canonical IPv6", line: "node 1 eray 26u IPv6 0x6 0t0 TCP [0:0:0:0:0:0:0:1]:3000 (LISTEN)", wantBind: "::1", wantFamily: listener.IPv6},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			entries := parseLsofOutput([]byte(tt.line))
+			if len(entries) != 1 {
+				t.Fatalf("expected 1 entry, got %+v", entries)
+			}
+			got := entries[0]
+			if got.BindAddress != tt.wantBind || got.Family != tt.wantFamily || got.Port != 3000 {
+				t.Fatalf("expected %s (%v) port 3000, got %q (%v) port %d", tt.wantBind, tt.wantFamily, got.BindAddress, got.Family, got.Port)
+			}
+		})
 	}
 }
 
@@ -104,7 +136,7 @@ func TestParseLsofOutputWithHeader(t *testing.T) {
 	if entries[0].Port != 3000 || entries[0].PID != 1234 || entries[0].ProcessName != "node" || entries[0].User != "eray" {
 		t.Fatalf("unexpected first entry: %+v", entries[0])
 	}
-	if entries[1].Port != 5432 || entries[1].PID != 4321 || entries[1].LocalAddr != "127.0.0.1:5432" {
+	if entries[1].Port != 5432 || entries[1].PID != 4321 || entries[1].BindAddress != "127.0.0.1" {
 		t.Fatalf("unexpected second entry: %+v", entries[1])
 	}
 }
@@ -116,7 +148,7 @@ func TestParseLsofOutputExtraColumns(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry even with extra columns, got %d", len(entries))
 	}
-	if entries[0].Port != 3000 || entries[0].LocalAddr != "*:3000" {
+	if entries[0].Port != 3000 || entries[0].BindAddress != "0.0.0.0" {
 		t.Fatalf("unexpected entry: %+v", entries[0])
 	}
 }
@@ -130,8 +162,8 @@ func TestParseLsofOutputDecodesEscapedCommandName(t *testing.T) {
 	entries := parseLsofOutput([]byte(input))
 
 	want := []listener.Listener{
-		{Port: 58993, Protocol: "tcp", PID: 22066, ProcessName: "GitKraken Helper (Renderer)", User: "eray", State: "LISTEN", LocalAddr: "127.0.0.1:58993"},
-		{Port: 32222, Protocol: "tcp", PID: 22181, ProcessName: "OrbStack Helper", User: "eray", State: "LISTEN", LocalAddr: "[::1]:32222"},
+		{Port: 58993, Protocol: "tcp", PID: 22066, ProcessName: "GitKraken Helper (Renderer)", User: "eray", State: "LISTEN", BindAddress: "127.0.0.1", Family: listener.IPv4},
+		{Port: 32222, Protocol: "tcp", PID: 22181, ProcessName: "OrbStack Helper", User: "eray", State: "LISTEN", BindAddress: "::1", Family: listener.IPv6},
 	}
 	if !reflect.DeepEqual(entries, want) {
 		t.Fatalf("unexpected entries:\n got %+v\nwant %+v", entries, want)
@@ -182,6 +214,60 @@ func TestGopsutilScannerOnlyListen(t *testing.T) {
 	}
 	if entries[0].Port != 8080 || entries[0].State != "LISTEN" {
 		t.Fatalf("unexpected entry: %+v", entries[0])
+	}
+}
+
+func TestGopsutilScannerNormalizesBindAddress(t *testing.T) {
+	origConnections := connectionsWithContext
+	origNewProcess := newProcess
+	t.Cleanup(func() {
+		connectionsWithContext = origConnections
+		newProcess = origNewProcess
+	})
+
+	tests := []struct {
+		name       string
+		ip         string
+		family     uint32
+		wantBind   string
+		wantFamily listener.Family
+	}{
+		// On macOS the library parses lsof, which prints both wildcards as *.
+		{name: "macOS IPv4 wildcard", ip: "*", family: syscall.AF_INET, wantBind: "0.0.0.0", wantFamily: listener.IPv4},
+		{name: "macOS IPv6 wildcard", ip: "*", family: syscall.AF_INET6, wantBind: "::", wantFamily: listener.IPv6},
+		{name: "empty IPv4 host", ip: "", family: syscall.AF_INET, wantBind: "0.0.0.0", wantFamily: listener.IPv4},
+		{name: "IPv4 wildcard", ip: "0.0.0.0", family: syscall.AF_INET, wantBind: "0.0.0.0", wantFamily: listener.IPv4},
+		{name: "IPv6 wildcard", ip: "::", family: syscall.AF_INET6, wantBind: "::", wantFamily: listener.IPv6},
+		{name: "unbracketed IPv6 loopback", ip: "::1", family: syscall.AF_INET6, wantBind: "::1", wantFamily: listener.IPv6},
+		{name: "bracketed IPv6 loopback", ip: "[::1]", family: syscall.AF_INET6, wantBind: "::1", wantFamily: listener.IPv6},
+		{name: "IPv4 loopback", ip: "127.0.0.1", family: syscall.AF_INET, wantBind: "127.0.0.1", wantFamily: listener.IPv4},
+		// Linux prints an IPv4-mapped bind on an IPv6 socket as plain IPv4.
+		{name: "IPv4 on an IPv6 socket", ip: "127.0.0.1", family: syscall.AF_INET6, wantBind: "127.0.0.1", wantFamily: listener.IPv6},
+	}
+
+	newProcess = func(pid int32) (processInfo, error) {
+		return &mockProcess{name: "svc", user: "eray"}, nil
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			connectionsWithContext = func(ctx context.Context, kind string) ([]gnet.ConnectionStat, error) {
+				return []gnet.ConnectionStat{
+					{Status: "LISTEN", Pid: 1234, Family: tt.family, Laddr: gnet.Addr{IP: tt.ip, Port: 3000}},
+				}, nil
+			}
+
+			entries, err := (&GopsutilScanner{}).Scan(context.Background())
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(entries) != 1 {
+				t.Fatalf("expected 1 entry, got %+v", entries)
+			}
+			got := entries[0]
+			if got.BindAddress != tt.wantBind || got.Family != tt.wantFamily || got.Port != 3000 {
+				t.Fatalf("expected %s (%v) port 3000, got %q (%v) port %d", tt.wantBind, tt.wantFamily, got.BindAddress, got.Family, got.Port)
+			}
+		})
 	}
 }
 

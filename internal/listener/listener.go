@@ -3,7 +3,10 @@
 // UI dependency and does no OS access, so every interface can share it.
 package listener
 
-import "strings"
+import (
+	"net"
+	"strconv"
+)
 
 // Listener is a TCP socket in the listening state and the Owner Process that
 // holds it, as reported by one scan.
@@ -14,7 +17,12 @@ type Listener struct {
 	ProcessName string
 	User        string
 	State       string
-	LocalAddr   string
+	// BindAddress is the local host the Listener accepts connections on:
+	// a bare host (no port, no brackets) in canonical form, with a wildcard
+	// as 0.0.0.0 (IPv4) or :: (IPv6). Scanners normalize it.
+	BindAddress string
+	// Family is the address family the scan reported for the socket.
+	Family Family
 	// StartTime is when the Owner Process started; together with PID it is
 	// the Owner Process's identity.
 	StartTime StartTime
@@ -27,7 +35,7 @@ func (l Listener) Owner() OwnerProcess {
 
 // Key returns the Listener's key: its Bind Address and port.
 func (l Listener) Key() Key {
-	return Key{BindAddress: l.BindHost(), Port: l.Port}
+	return Key{BindAddress: l.BindAddress, Port: l.Port}
 }
 
 // ID returns the row identity: the Listener key plus the Owner Process.
@@ -35,34 +43,30 @@ func (l Listener) ID() ID {
 	return ID{Key: l.Key(), Owner: l.Owner()}
 }
 
-// BindHost returns the Bind Address of the Listener: the host part of its
-// local address, with a `*` wildcard shown as 0.0.0.0.
-func (l Listener) BindHost() string {
-	addr := strings.TrimSpace(l.LocalAddr)
-	if addr == "" {
-		return ""
-	}
+// Address returns the Bind Address joined with the port the standard way,
+// so an IPv6 Bind Address shows in brackets: 127.0.0.1:3000, [::1]:3000.
+func (l Listener) Address() string {
+	return net.JoinHostPort(l.BindAddress, strconv.FormatUint(uint64(l.Port), 10))
+}
 
-	if strings.HasPrefix(addr, "*:") || addr == "*" {
-		return "0.0.0.0"
-	}
-	if strings.HasPrefix(addr, ":::") {
-		return "::"
-	}
+// Family is the address family of a Bind Address.
+type Family uint8
 
-	if strings.HasPrefix(addr, "[") {
-		if end := strings.Index(addr, "]"); end > 1 {
-			return addr[1:end]
-		}
-	}
+const (
+	// FamilyUnknown is a family the scan did not report. It is the zero value.
+	FamilyUnknown Family = iota
+	IPv4
+	IPv6
+)
 
-	if idx := strings.LastIndex(addr, ":"); idx > 0 {
-		host := addr[:idx]
-		if host == "*" {
-			return "0.0.0.0"
-		}
-		return host
+// String returns "IPv4", "IPv6" or "unknown".
+func (f Family) String() string {
+	switch f {
+	case IPv4:
+		return "IPv4"
+	case IPv6:
+		return "IPv6"
+	default:
+		return "unknown"
 	}
-
-	return addr
 }

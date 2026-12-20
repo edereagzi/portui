@@ -9,15 +9,14 @@ import (
 	"github.com/edereagzi/portui/internal/listener"
 )
 
-// sharedPortPIDEntries has two rows that share port 3000 and PID 100. Until
-// Listeners that differ only by Bind Address get their own rows, two rows
-// sharing a port and PID are two Owner Processes (different start times).
-// The second row sorts after the first by Bind Address.
+// sharedPortPIDEntries has two rows for one Owner Process (PID 100) on port
+// 3000 that differ only by Bind Address. The second row sorts after the
+// first by Bind Address.
 func sharedPortPIDEntries() []listener.Listener {
 	return []listener.Listener{
-		{Port: 8080, Protocol: "tcp", PID: 200, ProcessName: "api", User: "eray", LocalAddr: "127.0.0.1:8080", StartTime: listener.StartTimeAt(5000)},
-		{Port: 3000, Protocol: "tcp", PID: 100, ProcessName: "node", User: "eray", LocalAddr: "192.168.1.5:3000", StartTime: listener.StartTimeAt(2000)},
-		{Port: 3000, Protocol: "tcp", PID: 100, ProcessName: "node", User: "eray", LocalAddr: "127.0.0.1:3000", StartTime: listener.StartTimeAt(1000)},
+		{Port: 8080, Protocol: "tcp", PID: 200, ProcessName: "api", User: "eray", BindAddress: "127.0.0.1", Family: listener.IPv4, StartTime: listener.StartTimeAt(5000)},
+		{Port: 3000, Protocol: "tcp", PID: 100, ProcessName: "node", User: "eray", BindAddress: "::1", Family: listener.IPv6, StartTime: listener.StartTimeAt(1000)},
+		{Port: 3000, Protocol: "tcp", PID: 100, ProcessName: "node", User: "eray", BindAddress: "127.0.0.1", Family: listener.IPv4, StartTime: listener.StartTimeAt(1000)},
 	}
 }
 
@@ -39,7 +38,7 @@ func TestRowsWithEqualPortsSortByBindAddressThenPID(t *testing.T) {
 	for _, row := range m.table.Rows() {
 		got = append(got, row[0]+" "+row[1]+" "+row[3])
 	}
-	want := []string{"3000 127.0.0.1 100", "3000 192.168.1.5 100", "8080 127.0.0.1 200"}
+	want := []string{"3000 127.0.0.1 100", "3000 ::1 100", "8080 127.0.0.1 200"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("row order\n got %v\nwant %v", got, want)
 	}
@@ -56,8 +55,8 @@ func TestDetailOpensForTheRowUnderTheCursorWhenRowsSharePortAndPID(t *testing.T)
 	m = updated.(Model)
 
 	view := viewOf(m)
-	if !strings.Contains(view, "192.168.1.5:3000") {
-		t.Fatalf("expected detail for the second row (192.168.1.5:3000), got:\n%s", view)
+	if !strings.Contains(view, "[::1]:3000") {
+		t.Fatalf("expected detail for the second row ([::1]:3000), got:\n%s", view)
 	}
 }
 
@@ -87,8 +86,8 @@ func TestCursorStaysOnTheSameRowAcrossRefreshWhenRowsSharePortAndPID(t *testing.
 	m, cmd := press(t, m, keyEnter())
 	updated, _ = m.Update(cmd())
 	m = updated.(Model)
-	if view := viewOf(m); !strings.Contains(view, "192.168.1.5:3000") {
-		t.Fatalf("expected the cursor to stay on 192.168.1.5:3000 after refresh, got:\n%s", view)
+	if view := viewOf(m); !strings.Contains(view, "[::1]:3000") {
+		t.Fatalf("expected the cursor to stay on [::1]:3000 after refresh, got:\n%s", view)
 	}
 }
 
@@ -97,7 +96,7 @@ func TestCursorStaysOnTheSameRowWhenARowAboveAppears(t *testing.T) {
 	m := newSelectionTestModel(entries)
 	m, _ = press(t, m, keyDown())
 
-	newcomer := listener.Listener{Port: 80, Protocol: "tcp", PID: 300, ProcessName: "nginx", LocalAddr: "0.0.0.0:80", StartTime: listener.StartTimeAt(7000)}
+	newcomer := listener.Listener{Port: 80, Protocol: "tcp", PID: 300, ProcessName: "nginx", BindAddress: "0.0.0.0", StartTime: listener.StartTimeAt(7000)}
 	updated, _ := m.Update(portsLoadedMsg{entries: append([]listener.Listener{newcomer}, entries...)})
 	m = updated.(Model)
 
