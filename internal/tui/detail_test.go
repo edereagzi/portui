@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/edereagzi/portui/internal/listener"
 	"github.com/edereagzi/portui/internal/types"
 )
 
@@ -84,7 +85,7 @@ func TestDetailRenderDetailPanel(t *testing.T) {
 		MemoryRSS:  45 * 1024 * 1024,
 		CreateTime: time.Now().Add(-2*time.Hour - 15*time.Minute).UnixMilli(),
 	}
-	entry := &types.PortEntry{
+	entry := &listener.Listener{
 		Port:      80,
 		Protocol:  "TCP",
 		LocalAddr: "0.0.0.0:80",
@@ -188,7 +189,7 @@ func TestDetailEnterKeyReturnsToTable(t *testing.T) {
 
 func TestDetailRenderShowsParentPID(t *testing.T) {
 	info := &types.ProcessInfo{PID: 1234, Name: "node", ParentPID: 777}
-	entry := &types.PortEntry{Port: 3000, Protocol: "tcp", LocalAddr: "127.0.0.1:3000"}
+	entry := &listener.Listener{Port: 3000, Protocol: "tcp", LocalAddr: "127.0.0.1:3000"}
 
 	got := renderDetailPanel(info, entry, 60)
 	if !strings.Contains(got, "Parent:") || !strings.Contains(got, "777") {

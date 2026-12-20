@@ -2,14 +2,13 @@ package tui
 
 import (
 	"fmt"
-	"strings"
 
 	"charm.land/bubbles/v2/table"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
 )
 
-func buildTable(entries []types.PortEntry, width, height int) table.Model {
+func buildTable(entries []listener.Listener, width, height int) table.Model {
 	cols := []table.Column{
 		{Title: "Port", Width: 8},
 		{Title: "Bind", Width: 16},
@@ -23,7 +22,7 @@ func buildTable(entries []types.PortEntry, width, height int) table.Model {
 	for _, entry := range entries {
 		rows = append(rows, table.Row{
 			fmt.Sprintf("%d", entry.Port),
-			bindHost(entry.LocalAddr),
+			entry.BindHost(),
 			entry.ProcessName,
 			fmt.Sprintf("%d", entry.PID),
 			entry.Protocol,
@@ -57,34 +56,4 @@ func buildTable(entries []types.PortEntry, width, height int) table.Model {
 	}
 
 	return table.New(opts...)
-}
-
-func bindHost(localAddr string) string {
-	addr := strings.TrimSpace(localAddr)
-	if addr == "" {
-		return ""
-	}
-
-	if strings.HasPrefix(addr, "*:") || addr == "*" {
-		return "0.0.0.0"
-	}
-	if strings.HasPrefix(addr, ":::") {
-		return "::"
-	}
-
-	if strings.HasPrefix(addr, "[") {
-		if end := strings.Index(addr, "]"); end > 1 {
-			return addr[1:end]
-		}
-	}
-
-	if idx := strings.LastIndex(addr, ":"); idx > 0 {
-		host := addr[:idx]
-		if host == "*" {
-			return "0.0.0.0"
-		}
-		return host
-	}
-
-	return addr
 }

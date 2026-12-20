@@ -8,15 +8,16 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/edereagzi/portui/internal/listener"
 	"github.com/edereagzi/portui/internal/types"
 )
 
 type mockScanner struct {
-	entries []types.PortEntry
+	entries []listener.Listener
 	err     error
 }
 
-func (m mockScanner) Scan(context.Context) ([]types.PortEntry, error) {
+func (m mockScanner) Scan(context.Context) ([]listener.Listener, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -43,8 +44,8 @@ func (mockProcessServiceInfoErr) Kill(ctx context.Context, pid int32) error {
 	return nil
 }
 
-func testEntries() []types.PortEntry {
-	return []types.PortEntry{
+func testEntries() []listener.Listener {
+	return []listener.Listener{
 		{
 			Port:        8080,
 			Protocol:    "tcp",
@@ -205,7 +206,7 @@ func TestModelDetailGuardForWindowsSystemPIDShowsActionableMessage(t *testing.T)
 		currentErrorsGOOS = origErrGOOS
 	})
 
-	entries := []types.PortEntry{{
+	entries := []listener.Listener{{
 		Port:        5357,
 		Protocol:    "tcp",
 		PID:         4,

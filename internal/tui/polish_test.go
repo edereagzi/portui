@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/edereagzi/portui/internal/listener"
 	"github.com/edereagzi/portui/internal/types"
 )
 
@@ -195,10 +196,10 @@ func TestErrMsgFromLoadingTransitionsToTable(t *testing.T) {
 	}
 }
 
-func manyEntries(n int) []types.PortEntry {
-	entries := make([]types.PortEntry, 0, n)
+func manyEntries(n int) []listener.Listener {
+	entries := make([]listener.Listener, 0, n)
 	for i := 0; i < n; i++ {
-		entries = append(entries, types.PortEntry{
+		entries = append(entries, listener.Listener{
 			Port: uint16(3000 + i), Protocol: "tcp", PID: int32(1000 + i),
 			ProcessName: "node", User: "eray", LocalAddr: "127.0.0.1:3000",
 		})

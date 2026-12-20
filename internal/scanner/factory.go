@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"sync"
 
+	"github.com/edereagzi/portui/internal/listener"
 	"github.com/edereagzi/portui/internal/types"
 )
 
@@ -41,7 +42,7 @@ type adaptiveScanner struct {
 	fallback  types.PortScanner
 }
 
-func (s *adaptiveScanner) Scan(ctx context.Context) ([]types.PortEntry, error) {
+func (s *adaptiveScanner) Scan(ctx context.Context) ([]listener.Listener, error) {
 	s.mu.Lock()
 	preferred, fallback := s.preferred, s.fallback
 	s.mu.Unlock()
@@ -68,7 +69,7 @@ func (s *adaptiveScanner) Scan(ctx context.Context) ([]types.PortEntry, error) {
 }
 
 // usable reports whether a scan result has at least one Listener with a known Owner Process.
-func usable(entries []types.PortEntry, err error) bool {
+func usable(entries []listener.Listener, err error) bool {
 	if err != nil {
 		return false
 	}

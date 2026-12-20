@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
 )
 
 func TestFormatScanStatusPermission(t *testing.T) {
@@ -89,7 +89,7 @@ func TestFormatUnkillableEntryInfoWindowsPID4(t *testing.T) {
 	currentErrorsGOOS = "windows"
 	t.Cleanup(func() { currentErrorsGOOS = origGOOS })
 
-	msg := formatUnkillableEntryInfo(&types.PortEntry{PID: 4})
+	msg := formatUnkillableEntryInfo(&listener.Listener{PID: 4})
 	if !strings.Contains(msg, "Windows") {
 		t.Fatalf("expected Windows-specific unkillable hint, got %q", msg)
 	}

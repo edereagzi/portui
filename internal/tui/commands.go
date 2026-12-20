@@ -6,13 +6,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/edereagzi/portui/internal/listener"
 	"github.com/edereagzi/portui/internal/types"
 )
 
 const scanTimeout = 10 * time.Second
 
 type portsLoadedMsg struct {
-	entries []types.PortEntry
+	entries []listener.Listener
 }
 
 type errMsg struct {
@@ -20,7 +21,7 @@ type errMsg struct {
 }
 
 type killResultMsg struct {
-	entry types.PortEntry
+	entry listener.Listener
 	err   error
 }
 
@@ -31,7 +32,7 @@ type processInfoLoadedMsg struct {
 	err   error
 }
 
-func killProcessCmd(svc types.ProcessService, entry types.PortEntry) tea.Cmd {
+func killProcessCmd(svc types.ProcessService, entry listener.Listener) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

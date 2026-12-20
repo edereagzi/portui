@@ -1,17 +1,10 @@
 package types
 
-import "context"
+import (
+	"context"
 
-// PortEntry represents a single listening TCP port and its owner process.
-type PortEntry struct {
-	Port        uint16
-	Protocol    string
-	PID         int32
-	ProcessName string
-	User        string
-	State       string
-	LocalAddr   string
-}
+	"github.com/edereagzi/portui/internal/listener"
+)
 
 // ProcessInfo holds details about a running process.
 type ProcessInfo struct {
@@ -26,7 +19,7 @@ type ProcessInfo struct {
 
 // PortScanner scans the system for listening TCP ports.
 type PortScanner interface {
-	Scan(ctx context.Context) ([]PortEntry, error)
+	Scan(ctx context.Context) ([]listener.Listener, error)
 }
 
 // ProcessService provides process information and management.

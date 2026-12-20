@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/edereagzi/portui/internal/listener"
 	"github.com/edereagzi/portui/internal/types"
 )
 
@@ -54,7 +55,7 @@ func formatUptime(createTimeMs int64) string {
 	return fmt.Sprintf("%dd %dh", days, hours)
 }
 
-func renderDetailPanel(info *types.ProcessInfo, entry *types.PortEntry, width int) string {
+func renderDetailPanel(info *types.ProcessInfo, entry *listener.Listener, width int) string {
 	if info == nil || entry == nil {
 		content := "Process Detail\n\nNo process selected."
 		style := DetailPanelStyle

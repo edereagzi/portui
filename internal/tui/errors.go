@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
 )
 
 var currentErrorsGOOS = runtime.GOOS
@@ -66,7 +66,7 @@ func formatProcessInfoFailure(err error) string {
 	}
 }
 
-func formatUnkillableEntryInfo(entry *types.PortEntry) string {
+func formatUnkillableEntryInfo(entry *listener.Listener) string {
 	if entry == nil {
 		return "✗ Process details are not available for this entry."
 	}

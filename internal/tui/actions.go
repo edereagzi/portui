@@ -3,19 +3,18 @@ package tui
 import (
 	"fmt"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/table"
 	"charm.land/lipgloss/v2"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
 )
 
 var currentTuiGOOS = runtime.GOOS
 
-func isUnkillableEntry(entry *types.PortEntry) bool {
+func isUnkillableEntry(entry *listener.Listener) bool {
 	if entry == nil {
 		return true
 	}
@@ -28,7 +27,7 @@ func isUnkillableEntry(entry *types.PortEntry) bool {
 	return false
 }
 
-func selectedPortEntry(entries []types.PortEntry, row table.Row) *types.PortEntry {
+func selectedPortEntry(entries []listener.Listener, row table.Row) *listener.Listener {
 	if len(row) < 4 {
 		return nil
 	}
@@ -48,7 +47,7 @@ func selectedPortEntry(entries []types.PortEntry, row table.Row) *types.PortEntr
 	return nil
 }
 
-func confirmKillView(entry *types.PortEntry, impactPorts []uint16, width int) string {
+func confirmKillView(entry *listener.Listener, impactPorts []uint16, width int) string {
 	if entry == nil {
 		return ""
 	}
@@ -59,25 +58,6 @@ func confirmKillView(entry *types.PortEntry, impactPorts []uint16, width int) st
 		rendered = lipgloss.NewStyle().Width(width).Align(lipgloss.Center).Render(rendered)
 	}
 	return rendered
-}
-
-func impactedPortsByPID(entries []types.PortEntry, pid int32) []uint16 {
-	seen := make(map[uint16]struct{})
-	ports := make([]uint16, 0)
-	for _, e := range entries {
-		if e.PID != pid {
-			continue
-		}
-		if _, ok := seen[e.Port]; ok {
-			continue
-		}
-		seen[e.Port] = struct{}{}
-		ports = append(ports, e.Port)
-	}
-	sort.Slice(ports, func(i, j int) bool {
-		return ports[i] < ports[j]
-	})
-	return ports
 }
 
 func formatImpactSummary(ports []uint16) string {

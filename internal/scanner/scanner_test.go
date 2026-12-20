@@ -9,7 +9,7 @@ import (
 
 	gnet "github.com/shirou/gopsutil/v4/net"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
 )
 
 type mockProcess struct {
@@ -114,7 +114,7 @@ func TestParseLsofOutputDecodesEscapedCommandName(t *testing.T) {
 		"OrbStack\\x20Helper                22181 eray   96u  IPv6 0x7b81e99db100ec1b      0t0  TCP [::1]:32222 (LISTEN)"
 	entries := parseLsofOutput([]byte(input))
 
-	want := []types.PortEntry{
+	want := []listener.Listener{
 		{Port: 58993, Protocol: "tcp", PID: 22066, ProcessName: "GitKraken Helper (Renderer)", User: "eray", State: "LISTEN", LocalAddr: "127.0.0.1:58993"},
 		{Port: 32222, Protocol: "tcp", PID: 22181, ProcessName: "OrbStack Helper", User: "eray", State: "LISTEN", LocalAddr: "[::1]:32222"},
 	}

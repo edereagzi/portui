@@ -9,7 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
 )
 
 // Key-press helpers that mirror what the terminal actually sends.
@@ -60,8 +60,8 @@ func viewOf(m Model) string {
 	return m.View().Content
 }
 
-func keysTestEntries() []types.PortEntry {
-	return []types.PortEntry{
+func keysTestEntries() []listener.Listener {
+	return []listener.Listener{
 		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", LocalAddr: "0.0.0.0"},
 		{Port: 6333, Protocol: "tcp", PID: 5555, ProcessName: "qdrant", User: "eray", LocalAddr: "127.0.0.1"},
 		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", LocalAddr: "127.0.0.1"},
