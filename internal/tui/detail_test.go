@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -32,8 +34,8 @@ func (m *mockProcessServiceDetail) GetInfo(ctx context.Context, pid int32) (*pro
 	return &process.Info{PID: pid}, nil
 }
 
-func (m *mockProcessServiceDetail) Kill(ctx context.Context, pid int32) error {
-	return nil
+func (m *mockProcessServiceDetail) Kill(ctx context.Context, owner listener.OwnerProcess) process.Outcome {
+	return process.Killed()
 }
 
 func newDetailTestModel(svc process.Service) Model {
@@ -194,5 +196,43 @@ func TestDetailRenderShowsParentPID(t *testing.T) {
 	got := renderDetailPanel(info, entry, 60)
 	if !strings.Contains(got, "Parent:") || !strings.Contains(got, "777") {
 		t.Fatalf("expected parent PID in detail panel, got %q", got)
+	}
+}
+
+func TestDetailInfoFailureMessages(t *testing.T) {
+	origGOOS := currentErrorsGOOS
+	currentErrorsGOOS = "darwin"
+	t.Cleanup(func() { currentErrorsGOOS = origGOOS })
+
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"gone", fmt.Errorf("read process 1234: %w", process.ErrGone), "✗ node (PID 1234) is already gone."},
+		{"gone as an OS error", os.ErrProcessDone, "✗ node (PID 1234) is already gone."},
+		{"permission denied", fmt.Errorf("read process 1234: %w", process.ErrPermissionDenied), "✗ Permission denied reading process info for node (PID 1234). Try running with sudo."},
+		{"other", errors.New("boom"), "✗ Failed to read process info for node (PID 1234): boom."},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &mockProcessServiceDetail{infoErr: tt.err}
+			m := New(mockScanner{}, svc)
+			updated, _ := m.Update(portsLoadedMsg{entries: oneNodeListener()})
+			updated, cmd := updated.(Model).Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			updated, _ = updated.(Model).Update(cmd())
+			got := updated.(Model)
+
+			if got.statusMsg != tt.want {
+				t.Fatalf("status = %q, want %q", got.statusMsg, tt.want)
+			}
+			if !got.statusIsErr {
+				t.Fatal("expected an error status")
+			}
+			if got.state != stateTable {
+				t.Fatalf("expected the table after a failed detail read, got %v", got.state)
+			}
+		})
 	}
 }

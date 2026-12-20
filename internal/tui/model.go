@@ -128,13 +128,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scanInFlight = true
 		return m, tea.Batch(scanPortsCmd(m.scanner), tickCmd())
 	case killResultMsg:
-		if msg.err != nil {
-			m.statusMsg = formatKillFailure(msg.err)
-			m.statusIsErr = true
-		} else {
-			m.statusMsg = fmt.Sprintf("✓ Killed %s (PID %d)", msg.entry.ProcessName, msg.entry.PID)
-			m.statusIsErr = false
-		}
+		m.statusMsg, m.statusIsErr = formatKillOutcome(msg.entry, msg.outcome)
 		m.exitConfirmKill()
 		m.statusGeneration++
 		cmds := []tea.Cmd{statusClearCmd(m.statusGeneration)}
@@ -157,7 +151,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			if m.state == stateDetail && m.detailPID == msg.pid {
-				m.statusMsg = formatProcessInfoFailure(msg.err)
+				m.statusMsg = formatProcessInfoFailure(m.selectedEntry, msg.err)
 				m.statusIsErr = true
 				m.state = stateTable
 				m.selectedEntry = nil

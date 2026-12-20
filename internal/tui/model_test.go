@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -30,18 +31,18 @@ func (mockProcessService) GetInfo(ctx context.Context, pid int32) (*process.Info
 	return &process.Info{PID: pid}, nil
 }
 
-func (mockProcessService) Kill(ctx context.Context, pid int32) error {
-	return nil
+func (mockProcessService) Kill(ctx context.Context, owner listener.OwnerProcess) process.Outcome {
+	return process.Killed()
 }
 
 type mockProcessServiceInfoErr struct{}
 
 func (mockProcessServiceInfoErr) GetInfo(ctx context.Context, pid int32) (*process.Info, error) {
-	return nil, errors.New("permission denied")
+	return nil, fmt.Errorf("read process %d: %w", pid, process.ErrPermissionDenied)
 }
 
-func (mockProcessServiceInfoErr) Kill(ctx context.Context, pid int32) error {
-	return nil
+func (mockProcessServiceInfoErr) Kill(ctx context.Context, owner listener.OwnerProcess) process.Outcome {
+	return process.Killed()
 }
 
 func testEntries() []listener.Listener {

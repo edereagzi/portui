@@ -3,7 +3,9 @@ package tui
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,17 +15,23 @@ import (
 )
 
 type mockProcessServiceKill struct {
-	killErr    error
-	killedPIDs []int32
+	// outcome is what Kill returns; the zero value means killed.
+	outcome      process.Outcome
+	killedPIDs   []int32
+	killedOwners []listener.OwnerProcess
 }
 
 func (m *mockProcessServiceKill) GetInfo(ctx context.Context, pid int32) (*process.Info, error) {
 	return &process.Info{PID: pid}, nil
 }
 
-func (m *mockProcessServiceKill) Kill(ctx context.Context, pid int32) error {
-	m.killedPIDs = append(m.killedPIDs, pid)
-	return m.killErr
+func (m *mockProcessServiceKill) Kill(ctx context.Context, owner listener.OwnerProcess) process.Outcome {
+	m.killedPIDs = append(m.killedPIDs, owner.PID)
+	m.killedOwners = append(m.killedOwners, owner)
+	if m.outcome.Kind == 0 {
+		return process.Killed()
+	}
+	return m.outcome
 }
 
 func newKillTestModel(svc *mockProcessServiceKill) Model {
@@ -141,7 +149,7 @@ func TestKillSuccessShowsStatusMessage(t *testing.T) {
 }
 
 func TestKillErrorShowsErrorMessage(t *testing.T) {
-	svc := &mockProcessServiceKill{killErr: errors.New("operation not permitted")}
+	svc := &mockProcessServiceKill{outcome: process.PermissionDenied(syscall.EPERM)}
 	m := newKillTestModel(svc)
 
 	updated, _ := m.Update(tea.KeyPressMsg{Text: "x"})
@@ -310,5 +318,81 @@ func TestKillDoesNotOpenConfirmForWindowsSystemPID(t *testing.T) {
 	}
 	if !strings.Contains(got.statusMsg, "Kill not available") {
 		t.Fatalf("expected blocked kill message, got %q", got.statusMsg)
+	}
+}
+
+func oneNodeListener() []listener.Listener {
+	return []listener.Listener{{
+		Port: 3000, Protocol: "tcp", PID: 1234, ProcessName: "node", User: "eray",
+		BindAddress: "127.0.0.1", StartTime: listener.StartTimeAt(1_700_000_000_000),
+	}}
+}
+
+// killWithOutcome opens the kill confirmation on the only row, confirms it,
+// and feeds the kill's result back to the model.
+func killWithOutcome(t *testing.T, outcome process.Outcome) (Model, *mockProcessServiceKill) {
+	t.Helper()
+	svc := &mockProcessServiceKill{outcome: outcome}
+	m := New(mockScanner{}, svc)
+	updated, _ := m.Update(portsLoadedMsg{entries: oneNodeListener()})
+	updated, _ = updated.(Model).Update(tea.KeyPressMsg{Text: "x"})
+	got, _ := confirmKillAndCollect(t, updated.(Model))
+	return got, svc
+}
+
+func TestKillOutcomeMessages(t *testing.T) {
+	origGOOS := currentErrorsGOOS
+	currentErrorsGOOS = "darwin"
+	t.Cleanup(func() { currentErrorsGOOS = origGOOS })
+
+	tests := []struct {
+		name    string
+		outcome process.Outcome
+		want    string
+		wantErr bool
+	}{
+		{"killed", process.Killed(), "✓ Killed node (PID 1234)", false},
+		{"already gone", process.AlreadyGone(false), "node (PID 1234) was already gone; nothing was killed", false},
+		{"PID reused", process.AlreadyGone(true), "✗ PID 1234 now belongs to another process; nothing was killed", true},
+		{"permission denied", process.PermissionDenied(syscall.EPERM), "✗ Permission denied killing node (PID 1234). Try running with sudo.", true},
+		{"refused", process.Refused(process.RefusedSystemProcess), "✗ Refused to kill node (PID 1234): it is the Windows system process.", true},
+		{"failed", process.Failed(errors.New("boom")), "✗ Kill failed for node (PID 1234): boom. Try again with r then x.", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, _ := killWithOutcome(t, tt.outcome)
+			if got.statusMsg != tt.want {
+				t.Fatalf("status = %q, want %q", got.statusMsg, tt.want)
+			}
+			if got.statusIsErr != tt.wantErr {
+				t.Fatalf("statusIsErr = %v, want %v", got.statusIsErr, tt.wantErr)
+			}
+			if got.state != stateTable {
+				t.Fatalf("expected the table after the outcome, got %v", got.state)
+			}
+		})
+	}
+}
+
+func TestKillPermissionDeniedOnWindowsHintsAdministrator(t *testing.T) {
+	origGOOS := currentErrorsGOOS
+	currentErrorsGOOS = "windows"
+	t.Cleanup(func() { currentErrorsGOOS = origGOOS })
+
+	got, _ := killWithOutcome(t, process.PermissionDenied(os.ErrPermission))
+
+	want := "✗ Permission denied killing node (PID 1234). Try running as Administrator."
+	if got.statusMsg != want {
+		t.Fatalf("status = %q, want %q", got.statusMsg, want)
+	}
+}
+
+func TestKillPassesOwnerProcessIdentity(t *testing.T) {
+	_, svc := killWithOutcome(t, process.Killed())
+
+	want := listener.OwnerProcess{PID: 1234, StartTime: listener.StartTimeAt(1_700_000_000_000)}
+	if len(svc.killedOwners) != 1 || svc.killedOwners[0] != want {
+		t.Fatalf("expected Kill(%+v), got %+v", want, svc.killedOwners)
 	}
 }

@@ -4,10 +4,11 @@ import (
 	"context"
 	"fmt"
 	"runtime"
-	"strings"
 	"time"
 
 	gprocess "github.com/shirou/gopsutil/v4/process"
+
+	"github.com/edereagzi/portui/internal/listener"
 )
 
 var killGracePeriod = 3 * time.Second
@@ -25,10 +26,13 @@ type Info struct {
 	ParentPID  int32
 }
 
-// Service provides process information and management.
+// Service provides process information and management. A GetInfo error can
+// be told apart with Classify (or errors.Is with ErrGone and
+// ErrPermissionDenied).
 type Service interface {
 	GetInfo(ctx context.Context, pid int32) (*Info, error)
-	Kill(ctx context.Context, pid int32) error
+	// Kill stops the Owner Process and returns exactly one outcome.
+	Kill(ctx context.Context, owner listener.OwnerProcess) Outcome
 }
 
 type managedProcess interface {
@@ -54,7 +58,7 @@ func (s *GopsutilProcessService) GetInfo(ctx context.Context, pid int32) (*Info,
 
 	p, err := gprocess.NewProcessWithContext(ctx, pid)
 	if err != nil {
-		return nil, wrapProcessError(pid, err)
+		return nil, fmt.Errorf("read process %d: %w", pid, classified(err))
 	}
 
 	info := &Info{PID: pid}
@@ -81,28 +85,32 @@ func (s *GopsutilProcessService) GetInfo(ctx context.Context, pid int32) (*Info,
 	return info, nil
 }
 
-func (s *GopsutilProcessService) Kill(ctx context.Context, pid int32) error {
+// Kill stops the Owner Process and reports how that ended. On Unix it sends
+// SIGTERM, waits up to the grace period for the process to exit, then sends
+// SIGKILL; on Windows it terminates the process at once.
+func (s *GopsutilProcessService) Kill(ctx context.Context, owner listener.OwnerProcess) Outcome {
+	pid := owner.PID
 	if pid <= 0 {
-		return fmt.Errorf("invalid PID %d", pid)
+		return Failed(fmt.Errorf("invalid PID %d", pid))
 	}
 	if currentGOOS == "windows" && pid == 4 {
-		return fmt.Errorf("system-owned listener (PID 4) cannot be terminated on windows")
+		return Refused(RefusedSystemProcess)
 	}
 
 	p, err := newManagedProcess(pid)
 	if err != nil {
-		return wrapProcessError(pid, err)
+		return firstSignalFailure(err)
 	}
 
 	if currentGOOS == "windows" {
 		if err := p.KillWithContext(ctx); err != nil {
-			return wrapProcessError(pid, err)
+			return firstSignalFailure(err)
 		}
-		return nil
+		return Killed()
 	}
 
 	if err := p.TerminateWithContext(ctx); err != nil {
-		return wrapProcessError(pid, err)
+		return firstSignalFailure(err)
 	}
 
 	deadline := time.After(killGracePeriod)
@@ -112,62 +120,52 @@ func (s *GopsutilProcessService) Kill(ctx context.Context, pid int32) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return Failed(ctx.Err())
 		case <-deadline:
-			running, runningErr := p.IsRunningWithContext(ctx)
-			if runningErr != nil {
-				if isProcessGoneError(runningErr) {
-					return nil
-				}
-				return wrapProcessError(pid, runningErr)
+			running, err := p.IsRunningWithContext(ctx)
+			if err != nil {
+				return afterTerminateFailure(err)
 			}
 			if running {
 				if err := p.KillWithContext(ctx); err != nil {
-					if isProcessGoneError(err) {
-						return nil
-					}
-					return wrapProcessError(pid, err)
+					return afterTerminateFailure(err)
 				}
 			}
-			return nil
+			return Killed()
 		case <-ticker.C:
-			running, runningErr := p.IsRunningWithContext(ctx)
-			if runningErr != nil {
-				if isProcessGoneError(runningErr) {
-					return nil
-				}
-				return wrapProcessError(pid, runningErr)
+			running, err := p.IsRunningWithContext(ctx)
+			if err != nil {
+				return afterTerminateFailure(err)
 			}
 			if !running {
-				return nil
+				return Killed()
 			}
 		}
 	}
 }
 
-func wrapProcessError(pid int32, err error) error {
-	msg := strings.ToLower(err.Error())
-	switch {
-	case isProcessGoneMessage(msg):
-		return fmt.Errorf("process not found (PID %d): %w", pid, err)
-	case isPermissionDeniedMessage(msg):
-		return fmt.Errorf("permission denied (PID %d): %w", pid, err)
+// firstSignalFailure turns an error met before the process was signaled into
+// an outcome: a process gone by then was already gone.
+func firstSignalFailure(err error) Outcome {
+	switch Classify(err) {
+	case ClassGone:
+		return AlreadyGone(false)
+	case ClassPermissionDenied:
+		return PermissionDenied(err)
 	default:
-		return fmt.Errorf("process error (PID %d): %w", pid, err)
+		return Failed(err)
 	}
 }
 
-func isProcessGoneError(err error) bool {
-	return isProcessGoneMessage(strings.ToLower(err.Error()))
-}
-
-func isProcessGoneMessage(msg string) bool {
-	return strings.Contains(msg, "already finished") || strings.Contains(msg, "no such process")
-}
-
-func isPermissionDeniedMessage(msg string) bool {
-	return strings.Contains(msg, "not permitted") ||
-		strings.Contains(msg, "permission denied") ||
-		strings.Contains(msg, "operation not permitted") ||
-		strings.Contains(msg, "access is denied")
+// afterTerminateFailure turns an error met after SIGTERM succeeded into an
+// outcome: a process gone by then was killed.
+func afterTerminateFailure(err error) Outcome {
+	switch Classify(err) {
+	case ClassGone:
+		return Killed()
+	case ClassPermissionDenied:
+		return PermissionDenied(err)
+	default:
+		return Failed(err)
+	}
 }
