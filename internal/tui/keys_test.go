@@ -62,9 +62,9 @@ func viewOf(m Model) string {
 
 func keysTestEntries() []listener.Listener {
 	return []listener.Listener{
-		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", LocalAddr: "0.0.0.0"},
-		{Port: 6333, Protocol: "tcp", PID: 5555, ProcessName: "qdrant", User: "eray", LocalAddr: "127.0.0.1"},
-		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", LocalAddr: "127.0.0.1"},
+		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", BindAddress: "0.0.0.0"},
+		{Port: 6333, Protocol: "tcp", PID: 5555, ProcessName: "qdrant", User: "eray", BindAddress: "127.0.0.1"},
+		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", BindAddress: "127.0.0.1"},
 	}
 }
 

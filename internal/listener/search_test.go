@@ -8,12 +8,12 @@ import (
 
 func searchTestEntries() []Listener {
 	return []Listener{
-		{Port: 3000, Protocol: "tcp", PID: 1001, ProcessName: "node", User: "eray", LocalAddr: "127.0.0.1"},
-		{Port: 3001, Protocol: "tcp", PID: 1002, ProcessName: "nodejs", User: "eray", LocalAddr: "127.0.0.1"},
-		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", LocalAddr: "127.0.0.1"},
-		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", LocalAddr: "0.0.0.0"},
-		{Port: 6379, Protocol: "tcp", PID: 9999, ProcessName: "redis-server", User: "redis", LocalAddr: "127.0.0.1"},
-		{Port: 80, Protocol: "tcp", PID: 100, ProcessName: "nginx", User: "root", LocalAddr: "0.0.0.0"},
+		{Port: 3000, Protocol: "tcp", PID: 1001, ProcessName: "node", User: "eray", BindAddress: "127.0.0.1"},
+		{Port: 3001, Protocol: "tcp", PID: 1002, ProcessName: "nodejs", User: "eray", BindAddress: "127.0.0.1"},
+		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", BindAddress: "127.0.0.1"},
+		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", BindAddress: "0.0.0.0"},
+		{Port: 6379, Protocol: "tcp", PID: 9999, ProcessName: "redis-server", User: "redis", BindAddress: "127.0.0.1"},
+		{Port: 80, Protocol: "tcp", PID: 100, ProcessName: "nginx", User: "root", BindAddress: "0.0.0.0"},
 	}
 }
 
@@ -118,9 +118,9 @@ func TestSearchFilterByPIDPrefix(t *testing.T) {
 
 func TestFilteredEntriesSortedByPort(t *testing.T) {
 	entries := []Listener{
-		{Port: 8080, PID: 1, ProcessName: "a", LocalAddr: "127.0.0.1:8080"},
-		{Port: 80, PID: 2, ProcessName: "b", LocalAddr: "127.0.0.1:80"},
-		{Port: 3000, PID: 3, ProcessName: "c", LocalAddr: "127.0.0.1:3000"},
+		{Port: 8080, PID: 1, ProcessName: "a", BindAddress: "127.0.0.1"},
+		{Port: 80, PID: 2, ProcessName: "b", BindAddress: "127.0.0.1"},
+		{Port: 3000, PID: 3, ProcessName: "c", BindAddress: "127.0.0.1"},
 	}
 
 	result := Search(entries, "")
@@ -133,17 +133,17 @@ func TestFilteredEntriesSortedByPort(t *testing.T) {
 
 func TestSearchSortsEqualPortsByBindAddressThenPID(t *testing.T) {
 	entries := []Listener{
-		{Port: 3000, PID: 30, LocalAddr: "127.0.0.1:3000"},
-		{Port: 80, PID: 9, LocalAddr: "0.0.0.0:80"},
-		{Port: 3000, PID: 20, LocalAddr: "0.0.0.0:3000"},
-		{Port: 3000, PID: 10, LocalAddr: "127.0.0.1:3000"},
-		{Port: 3000, PID: 40, LocalAddr: "0.0.0.0:3000"},
+		{Port: 3000, PID: 30, BindAddress: "127.0.0.1"},
+		{Port: 80, PID: 9, BindAddress: "0.0.0.0"},
+		{Port: 3000, PID: 20, BindAddress: "0.0.0.0"},
+		{Port: 3000, PID: 10, BindAddress: "127.0.0.1"},
+		{Port: 3000, PID: 40, BindAddress: "0.0.0.0"},
 	}
 
 	for _, query := range []string{"", "0"} {
 		var got []string
 		for _, l := range Search(entries, query) {
-			got = append(got, fmt.Sprintf("%d %s %d", l.Port, l.BindHost(), l.PID))
+			got = append(got, fmt.Sprintf("%d %s %d", l.Port, l.BindAddress, l.PID))
 		}
 		want := []string{
 			"80 0.0.0.0 9",
@@ -231,7 +231,7 @@ func TestSearchPlainTextFallbackUnchanged(t *testing.T) {
 
 func TestSearchOperatorPortRejectsNegativeValue(t *testing.T) {
 	entries := []Listener{
-		{Port: 65535, Protocol: "tcp", PID: 4242, ProcessName: "edge", User: "eray", LocalAddr: "127.0.0.1"},
+		{Port: 65535, Protocol: "tcp", PID: 4242, ProcessName: "edge", User: "eray", BindAddress: "127.0.0.1"},
 	}
 	ls := entries
 
@@ -279,8 +279,8 @@ func TestSearchOperatorUserRejectsEmptyValue(t *testing.T) {
 
 func TestSearchPlainMatchesBindAddress(t *testing.T) {
 	entries := []Listener{
-		{Port: 3000, PID: 1, ProcessName: "node", User: "eray", LocalAddr: "127.0.0.1:3000"},
-		{Port: 5432, PID: 2, ProcessName: "postgres", User: "postgres", LocalAddr: "0.0.0.0:5432"},
+		{Port: 3000, PID: 1, ProcessName: "node", User: "eray", BindAddress: "127.0.0.1"},
+		{Port: 5432, PID: 2, ProcessName: "postgres", User: "postgres", BindAddress: "0.0.0.0"},
 	}
 	results := Search(entries, "127.0.0.1")
 	if len(results) != 1 || results[0].Port != 3000 {

@@ -7,10 +7,10 @@ import (
 
 func TestKillImpactListsEveryPortHeldByTheOwnerProcessSorted(t *testing.T) {
 	ls := []Listener{
-		{Port: 3001, PID: 1001, ProcessName: "node", LocalAddr: "127.0.0.1"},
-		{Port: 5432, PID: 4321, ProcessName: "postgres", LocalAddr: "127.0.0.1"},
-		{Port: 3000, PID: 1001, ProcessName: "node", LocalAddr: "127.0.0.1"},
-		{Port: 3000, PID: 1001, ProcessName: "node", LocalAddr: "::1"},
+		{Port: 3001, PID: 1001, ProcessName: "node", BindAddress: "127.0.0.1"},
+		{Port: 5432, PID: 4321, ProcessName: "postgres", BindAddress: "127.0.0.1"},
+		{Port: 3000, PID: 1001, ProcessName: "node", BindAddress: "127.0.0.1"},
+		{Port: 3000, PID: 1001, ProcessName: "node", BindAddress: "::1"},
 	}
 
 	got := KillImpact(ls, 1001)

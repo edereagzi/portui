@@ -2,7 +2,7 @@ package scanner
 
 import (
 	"context"
-	"strconv"
+	"syscall"
 
 	gnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
@@ -42,12 +42,14 @@ func (s *GopsutilScanner) Scan(ctx context.Context) ([]listener.Listener, error)
 			continue
 		}
 
+		bind, family := bindAddress(conn.Laddr.IP, connFamily(conn.Family))
 		entry := listener.Listener{
-			Port:      uint16(conn.Laddr.Port),
-			Protocol:  "tcp",
-			PID:       int32(conn.Pid),
-			State:     conn.Status,
-			LocalAddr: localAddr(conn.Laddr),
+			Port:        uint16(conn.Laddr.Port),
+			Protocol:    "tcp",
+			PID:         int32(conn.Pid),
+			State:       conn.Status,
+			BindAddress: bind,
+			Family:      family,
 		}
 
 		if entry.PID > 0 {
@@ -88,10 +90,15 @@ func readProcMeta(pid int32) procMeta {
 	return meta
 }
 
-func localAddr(addr gnet.Addr) string {
-	ip := addr.IP
-	if ip == "" {
-		ip = "*"
+// connFamily reads the library's family field, which on macOS it fills from
+// lsof's TYPE column.
+func connFamily(family uint32) listener.Family {
+	switch family {
+	case syscall.AF_INET:
+		return listener.IPv4
+	case syscall.AF_INET6:
+		return listener.IPv6
+	default:
+		return listener.FamilyUnknown
 	}
-	return ip + ":" + strconv.FormatUint(uint64(addr.Port), 10)
 }

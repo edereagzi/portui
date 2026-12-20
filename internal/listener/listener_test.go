@@ -2,23 +2,21 @@ package listener
 
 import "testing"
 
-func TestBindHost(t *testing.T) {
+func TestAddressJoinsBindAddressAndPort(t *testing.T) {
 	tests := []struct {
-		name string
-		in   string
+		bind string
 		want string
 	}{
-		{name: "wildcard star", in: "*:7000", want: "0.0.0.0"},
-		{name: "ipv4 local", in: "127.0.0.1:7265", want: "127.0.0.1"},
-		{name: "ipv4 any", in: "0.0.0.0:3000", want: "0.0.0.0"},
-		{name: "ipv6 any", in: ":::3000", want: "::"},
-		{name: "ipv6 loopback", in: "::1:3000", want: "::1"},
-		{name: "bracket ipv6", in: "[::1]:3000", want: "::1"},
+		{bind: "127.0.0.1", want: "127.0.0.1:3000"},
+		{bind: "0.0.0.0", want: "0.0.0.0:3000"},
+		{bind: "::", want: "[::]:3000"},
+		{bind: "::1", want: "[::1]:3000"},
+		{bind: "fe80::1%lo0", want: "[fe80::1%lo0]:3000"},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Listener{LocalAddr: tt.in}.BindHost()
+		t.Run(tt.bind, func(t *testing.T) {
+			got := Listener{BindAddress: tt.bind, Port: 3000}.Address()
 			if got != tt.want {
 				t.Fatalf("expected %q, got %q", tt.want, got)
 			}

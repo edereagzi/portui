@@ -52,7 +52,7 @@ func testEntries() []listener.Listener {
 			PID:         1234,
 			ProcessName: "api-server",
 			User:        "eray",
-			LocalAddr:   "127.0.0.1",
+			BindAddress: "127.0.0.1",
 		},
 		{
 			Port:        5432,
@@ -60,7 +60,7 @@ func testEntries() []listener.Listener {
 			PID:         4321,
 			ProcessName: "postgres",
 			User:        "postgres",
-			LocalAddr:   "0.0.0.0",
+			BindAddress: "0.0.0.0",
 		},
 	}
 }
@@ -212,7 +212,7 @@ func TestModelDetailGuardForWindowsSystemPIDShowsActionableMessage(t *testing.T)
 		PID:         4,
 		ProcessName: "System",
 		User:        "NT AUTHORITY",
-		LocalAddr:   "0.0.0.0:5357",
+		BindAddress: "0.0.0.0",
 	}}
 
 	m := New(mockScanner{}, mockProcessService{})
