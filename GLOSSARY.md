@@ -13,7 +13,7 @@ The local host part a **Listener** accepts connections on, such as `127.0.0.1`, 
 _Avoid_: Local address, host, interface
 
 **Owner Process**:
-The process that holds a **Listener**; one Owner Process may hold many Listeners.
+The process that holds a **Listener**, identified by its PID plus its start time: a reused PID is a different Owner Process. One Owner Process may hold many Listeners.
 _Avoid_: Service, app, server
 
 **Project**:

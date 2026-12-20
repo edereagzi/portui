@@ -1,6 +1,7 @@
 package listener
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -126,6 +127,33 @@ func TestFilteredEntriesSortedByPort(t *testing.T) {
 	for i := 1; i < len(result); i++ {
 		if result[i].Port < result[i-1].Port {
 			t.Fatalf("entries not sorted by port: %d came after %d", result[i].Port, result[i-1].Port)
+		}
+	}
+}
+
+func TestSearchSortsEqualPortsByBindAddressThenPID(t *testing.T) {
+	entries := []Listener{
+		{Port: 3000, PID: 30, LocalAddr: "127.0.0.1:3000"},
+		{Port: 80, PID: 9, LocalAddr: "0.0.0.0:80"},
+		{Port: 3000, PID: 20, LocalAddr: "0.0.0.0:3000"},
+		{Port: 3000, PID: 10, LocalAddr: "127.0.0.1:3000"},
+		{Port: 3000, PID: 40, LocalAddr: "0.0.0.0:3000"},
+	}
+
+	for _, query := range []string{"", "0"} {
+		var got []string
+		for _, l := range Search(entries, query) {
+			got = append(got, fmt.Sprintf("%d %s %d", l.Port, l.BindHost(), l.PID))
+		}
+		want := []string{
+			"80 0.0.0.0 9",
+			"3000 0.0.0.0 20",
+			"3000 0.0.0.0 40",
+			"3000 127.0.0.1 10",
+			"3000 127.0.0.1 30",
+		}
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("query %q: order\n got %v\nwant %v", query, got, want)
 		}
 	}
 }

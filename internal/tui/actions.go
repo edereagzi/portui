@@ -3,10 +3,8 @@ package tui
 import (
 	"fmt"
 	"runtime"
-	"strconv"
 	"strings"
 
-	"charm.land/bubbles/v2/table"
 	"charm.land/lipgloss/v2"
 
 	"github.com/edereagzi/portui/internal/listener"
@@ -25,26 +23,6 @@ func isUnkillableEntry(entry *listener.Listener) bool {
 		return true
 	}
 	return false
-}
-
-func selectedPortEntry(entries []listener.Listener, row table.Row) *listener.Listener {
-	if len(row) < 4 {
-		return nil
-	}
-	port, err := strconv.Atoi(row[0])
-	if err != nil {
-		return nil
-	}
-	pid, err := strconv.Atoi(row[3])
-	if err != nil {
-		return nil
-	}
-	for i := range entries {
-		if int(entries[i].Port) == port && int(entries[i].PID) == pid {
-			return &entries[i]
-		}
-	}
-	return nil
 }
 
 func confirmKillView(entry *listener.Listener, impactPorts []uint16, width int) string {

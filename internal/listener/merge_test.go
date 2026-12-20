@@ -18,6 +18,22 @@ func TestDeduplicateByPortPID(t *testing.T) {
 	}
 }
 
+func TestMergeKeepsDifferentOwnerProcessesWithTheSamePIDApart(t *testing.T) {
+	entries := []Listener{
+		{Port: 3000, PID: 100, StartTime: StartTimeAt(1000), LocalAddr: "127.0.0.1:3000"},
+		{Port: 3000, PID: 100, StartTime: StartTimeAt(2000), LocalAddr: "127.0.0.1:3000"},
+		{Port: 3000, PID: 100, StartTime: StartTimeAt(1000), LocalAddr: "127.0.0.1:3000"},
+	}
+
+	merged := Merge(entries)
+	if len(merged) != 2 {
+		t.Fatalf("expected one row per Owner Process, got %+v", merged)
+	}
+	if merged[0].StartTime != StartTimeAt(1000) || merged[1].StartTime != StartTimeAt(2000) {
+		t.Fatalf("unexpected rows: %+v", merged)
+	}
+}
+
 func TestDeduplicatePreservesUniqueEntries(t *testing.T) {
 	entries := []Listener{
 		{Port: 3000, PID: 100, ProcessName: "node", LocalAddr: "127.0.0.1:3000"},

@@ -13,6 +13,8 @@ import (
 type processInfo interface {
 	Name() (string, error)
 	Username() (string, error)
+	// CreateTime is the process start time in milliseconds since the epoch.
+	CreateTime() (int64, error)
 }
 
 var connectionsWithContext = gnet.ConnectionsWithContext
@@ -49,24 +51,14 @@ func (s *GopsutilScanner) Scan(ctx context.Context) ([]listener.Listener, error)
 		}
 
 		if entry.PID > 0 {
-			if meta, ok := procCache[entry.PID]; ok {
-				entry.ProcessName = meta.name
-				entry.User = meta.user
-			} else {
-				meta := procMeta{}
-				p, procErr := newProcess(entry.PID)
-				if procErr == nil {
-					if processName, nameErr := p.Name(); nameErr == nil {
-						entry.ProcessName = processName
-						meta.name = processName
-					}
-					if username, userErr := p.Username(); userErr == nil {
-						entry.User = username
-						meta.user = username
-					}
-				}
+			meta, ok := procCache[entry.PID]
+			if !ok {
+				meta = readProcMeta(entry.PID)
 				procCache[entry.PID] = meta
 			}
+			entry.ProcessName = meta.name
+			entry.User = meta.user
+			entry.StartTime = meta.startTime
 		}
 
 		entries = append(entries, entry)
@@ -76,8 +68,24 @@ func (s *GopsutilScanner) Scan(ctx context.Context) ([]listener.Listener, error)
 }
 
 type procMeta struct {
-	name string
-	user string
+	name      string
+	user      string
+	startTime listener.StartTime
+}
+
+func readProcMeta(pid int32) procMeta {
+	p, err := newProcess(pid)
+	meta := procMeta{startTime: startTimeOf(p, err)}
+	if err != nil {
+		return meta
+	}
+	if name, nameErr := p.Name(); nameErr == nil {
+		meta.name = name
+	}
+	if user, userErr := p.Username(); userErr == nil {
+		meta.user = user
+	}
+	return meta
 }
 
 func localAddr(addr gnet.Addr) string {

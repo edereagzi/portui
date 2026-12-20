@@ -70,22 +70,39 @@ func (m Model) Init() tea.Cmd {
 
 const confirmDialogLines = 6
 
+// rebuildTable recomputes the displayed Listeners and the table rows, which
+// are kept in the same order, and puts the cursor back on the row it was on
+// (by row identity) when that row is still shown.
 func (m *Model) rebuildTable() {
-	prevRow := m.table.SelectedRow()
+	var prevID *listener.ID
+	if prev := m.selectedListener(); prev != nil {
+		id := prev.ID()
+		prevID = &id
+	}
 	m.filtered = listener.Search(listener.Merge(m.entries), m.filterText)
 	h := m.height
 	if m.state == stateConfirmKill {
 		h -= confirmDialogLines
 	}
 	m.table = buildTable(m.filtered, m.width, h)
-	if prevRow != nil {
-		for i, row := range m.table.Rows() {
-			if len(row) >= 4 && len(prevRow) >= 4 && row[0] == prevRow[0] && row[3] == prevRow[3] {
+	if prevID != nil {
+		for i := range m.filtered {
+			if m.filtered[i].ID() == *prevID {
 				m.table.SetCursor(i)
 				break
 			}
 		}
 	}
+}
+
+// selectedListener returns the Listener on the row under the cursor, or nil
+// when the table is empty.
+func (m *Model) selectedListener() *listener.Listener {
+	i := m.table.Cursor()
+	if i < 0 || i >= len(m.filtered) || i >= len(m.table.Rows()) {
+		return nil
+	}
+	return &m.filtered[i]
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -276,7 +293,7 @@ func (m Model) detailKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m Model) tableKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case key.Matches(msg, Keys.Enter):
-		entry := selectedPortEntry(m.filtered, m.table.SelectedRow())
+		entry := m.selectedListener()
 		if entry == nil {
 			return m, nil
 		}
@@ -297,7 +314,7 @@ func (m Model) tableKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.state = stateSearch
 		return m, m.filterInput.Focus()
 	case key.Matches(msg, Keys.Kill):
-		entry := selectedPortEntry(m.filtered, m.table.SelectedRow())
+		entry := m.selectedListener()
 		if entry == nil {
 			return m, nil
 		}

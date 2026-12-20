@@ -15,6 +15,24 @@ type Listener struct {
 	User        string
 	State       string
 	LocalAddr   string
+	// StartTime is when the Owner Process started; together with PID it is
+	// the Owner Process's identity.
+	StartTime StartTime
+}
+
+// Owner returns the identity of the Owner Process holding the Listener.
+func (l Listener) Owner() OwnerProcess {
+	return OwnerProcess{PID: l.PID, StartTime: l.StartTime}
+}
+
+// Key returns the Listener's key: its Bind Address and port.
+func (l Listener) Key() Key {
+	return Key{BindAddress: l.BindHost(), Port: l.Port}
+}
+
+// ID returns the row identity: the Listener key plus the Owner Process.
+func (l Listener) ID() ID {
+	return ID{Key: l.Key(), Owner: l.Owner()}
 }
 
 // BindHost returns the Bind Address of the Listener: the host part of its

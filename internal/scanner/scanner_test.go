@@ -3,6 +3,7 @@ package scanner
 import (
 	"context"
 	"net"
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -13,10 +14,24 @@ import (
 )
 
 type mockProcess struct {
-	name    string
-	nameErr error
-	user    string
-	userErr error
+	name       string
+	nameErr    error
+	user       string
+	userErr    error
+	createTime int64
+	createErr  error
+	// createReads counts CreateTime calls; tests share it across handles.
+	createReads *int
+}
+
+func (m *mockProcess) CreateTime() (int64, error) {
+	if m.createReads != nil {
+		*m.createReads++
+	}
+	if m.createErr != nil {
+		return 0, m.createErr
+	}
+	return m.createTime, nil
 }
 
 func (m *mockProcess) Name() (string, error) {
@@ -215,5 +230,40 @@ func TestGopsutilScannerReturnsEmptySliceNotNil(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("expected empty slice length, got %d", len(entries))
+	}
+}
+
+func TestGopsutilScannerIntegrationStartTimeIsStableAcrossScans(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to create listener: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	port := uint16(ln.Addr().(*net.TCPAddr).Port)
+
+	startTime := func() listener.StartTime {
+		t.Helper()
+		entries, err := (&GopsutilScanner{}).Scan(context.Background())
+		if err != nil {
+			t.Fatalf("scan failed: %v", err)
+		}
+		for _, entry := range entries {
+			if entry.Port == port && entry.PID == int32(os.Getpid()) {
+				return entry.StartTime
+			}
+		}
+		t.Skipf("scan did not attribute port %d to this process", port)
+		return listener.StartTime{}
+	}
+
+	first := startTime()
+	time.Sleep(50 * time.Millisecond)
+	second := startTime()
+
+	if !first.Known() {
+		t.Fatalf("expected this process's start time to be known, got %+v", first)
+	}
+	if first != second {
+		t.Fatalf("start time changed between scans: %v then %v", first.Time(), second.Time())
 	}
 }
