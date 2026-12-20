@@ -40,6 +40,7 @@ type fakeProcess struct {
 // fakeOpen is what one handle sees when it is opened.
 type fakeOpen struct {
 	startTime int64
+	ppid      int32
 	openErr   error
 	readErr   error
 }
@@ -62,17 +63,22 @@ func (f *fakeProcess) open() (managedProcess, error) {
 	if o.openErr != nil {
 		return nil, o.openErr
 	}
-	return &fakeHandle{proc: f, startTime: o.startTime, readErr: o.readErr}, nil
+	return &fakeHandle{proc: f, startTime: o.startTime, ppid: o.ppid, readErr: o.readErr}, nil
 }
 
 type fakeHandle struct {
 	proc      *fakeProcess
 	startTime int64
+	ppid      int32
 	readErr   error
 }
 
 func (h *fakeHandle) CreateTimeWithContext(context.Context) (int64, error) {
 	return h.startTime, h.readErr
+}
+
+func (h *fakeHandle) PpidWithContext(context.Context) (int32, error) {
+	return h.ppid, h.readErr
 }
 
 func (h *fakeHandle) TerminateWithContext(context.Context) error {
@@ -134,7 +140,7 @@ func TestKillNonExistent(t *testing.T) {
 	svc := NewProcessService()
 	ctx := context.Background()
 
-	got := svc.Kill(ctx, listener.OwnerProcess{PID: 99999999, StartTime: listener.StartTimeAt(1)})
+	got := svc.Kill(ctx, Target{Owner: listener.OwnerProcess{PID: 99999999, StartTime: listener.StartTimeAt(1)}})
 	if got.Kind != OutcomeAlreadyGone {
 		t.Fatalf("expected already gone for a PID that doesn't exist, got %+v", got)
 	}
@@ -160,7 +166,7 @@ func TestKillUsesHardKillOnWindows(t *testing.T) {
 	proc := &fakeProcess{}
 	useManagedProcess(t, 4242, proc)
 
-	got := NewProcessService().Kill(context.Background(), owner(4242))
+	got := NewProcessService().Kill(context.Background(), target(4242))
 
 	if got.Kind != OutcomeKilled {
 		t.Fatalf("expected killed, got %+v", got)
@@ -181,7 +187,7 @@ func TestKillRefusesWindowsSystemProcess(t *testing.T) {
 		return (&fakeProcess{}).open()
 	}
 
-	got := NewProcessService().Kill(context.Background(), owner(4))
+	got := NewProcessService().Kill(context.Background(), target(4))
 
 	if got.Kind != OutcomeRefused || got.Reason != RefusedSystemProcess {
 		t.Fatalf("expected refused as system process, got %+v", got)
@@ -196,7 +202,7 @@ func TestKillUsesTerminateFirstOnUnix(t *testing.T) {
 	proc := &fakeProcess{opens: []fakeOpen{sameProcess, goneProcess}}
 	useManagedProcess(t, 3131, proc)
 
-	got := NewProcessService().Kill(context.Background(), owner(3131))
+	got := NewProcessService().Kill(context.Background(), target(3131))
 
 	if got.Kind != OutcomeKilled {
 		t.Fatalf("expected killed, got %+v", got)
@@ -214,7 +220,7 @@ func TestKillForceKillsAfterGracePeriodOnUnix(t *testing.T) {
 	proc := &fakeProcess{}
 	useManagedProcess(t, 5151, proc)
 
-	got := NewProcessService().Kill(context.Background(), owner(5151))
+	got := NewProcessService().Kill(context.Background(), target(5151))
 
 	if got.Kind != OutcomeKilled {
 		t.Fatalf("expected killed, got %+v", got)
@@ -233,7 +239,7 @@ func TestKillPermissionErrorWhilePollingIsPermissionDenied(t *testing.T) {
 	proc := &fakeProcess{opens: []fakeOpen{sameProcess, {startTime: recordedStart, readErr: syscall.EPERM}}}
 	useManagedProcess(t, 6262, proc)
 
-	got := NewProcessService().Kill(context.Background(), owner(6262))
+	got := NewProcessService().Kill(context.Background(), target(6262))
 
 	if got.Kind != OutcomePermissionDenied || !errors.Is(got.Err, syscall.EPERM) {
 		t.Fatalf("expected permission denied carrying EPERM, got %+v", got)
@@ -245,7 +251,7 @@ func TestKillNoSuchProcessOnSIGKILLAfterSIGTERMIsKilled(t *testing.T) {
 	proc := &fakeProcess{killErr: os.ErrProcessDone}
 	useManagedProcess(t, 7272, proc)
 
-	got := NewProcessService().Kill(context.Background(), owner(7272))
+	got := NewProcessService().Kill(context.Background(), target(7272))
 
 	if got.Kind != OutcomeKilled {
 		t.Fatalf("expected killed when the process vanishes before SIGKILL, got %+v", got)
@@ -283,7 +289,7 @@ func TestKillFirstSignalOutcomes(t *testing.T) {
 			}
 			useManagedProcess(t, 8383, proc)
 
-			got := NewProcessService().Kill(context.Background(), owner(8383))
+			got := NewProcessService().Kill(context.Background(), target(8383))
 
 			if got.Kind != tt.wantKind {
 				t.Fatalf("expected kind %d, got %+v", tt.wantKind, got)
@@ -303,7 +309,7 @@ func TestKillSIGKILLNotPermittedIsPermissionDenied(t *testing.T) {
 	proc := &fakeProcess{killErr: syscall.EPERM}
 	useManagedProcess(t, 9494, proc)
 
-	got := NewProcessService().Kill(context.Background(), owner(9494))
+	got := NewProcessService().Kill(context.Background(), target(9494))
 
 	if got.Kind != OutcomePermissionDenied {
 		t.Fatalf("expected permission denied, got %+v", got)
@@ -318,7 +324,7 @@ func TestKillCancelledDuringGracePeriodFails(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	got := NewProcessService().Kill(ctx, owner(9595))
+	got := NewProcessService().Kill(ctx, target(9595))
 
 	if got.Kind != OutcomeFailed || !errors.Is(got.Err, context.DeadlineExceeded) {
 		t.Fatalf("expected failed with the context error, got %+v", got)
@@ -343,7 +349,7 @@ func TestKillProcessGoneAtFirstSignalIsAlreadyGone(t *testing.T) {
 	proc := &fakeProcess{terminateErr: os.ErrProcessDone}
 	useManagedProcess(t, 2020, proc)
 
-	got := NewProcessService().Kill(context.Background(), owner(2020))
+	got := NewProcessService().Kill(context.Background(), target(2020))
 
 	if got.Kind != OutcomeAlreadyGone || got.PIDReused {
 		t.Fatalf("expected already gone without PID reuse, got %+v", got)
@@ -357,20 +363,31 @@ func owner(pid int32) listener.OwnerProcess {
 	return listener.OwnerProcess{PID: pid, StartTime: listener.StartTimeAt(recordedStart)}
 }
 
+// target is a kill aimed at an unprotected Owner Process under pid.
+func target(pid int32) Target {
+	return Target{Owner: owner(pid), Name: "node"}
+}
+
 // stubKillSeams sets the OS and shrinks the grace period for one test.
+// portui has no ancestors unless the test calls useProcessTable.
 func stubKillSeams(t *testing.T, goos string) {
 	t.Helper()
+	origReadAncestors := readAncestors
+	origSelfPID := selfPID
 	origNewManagedProcess := newManagedProcess
 	origGOOS := currentGOOS
 	origKillGracePeriod := killGracePeriod
 	origKillPollInterval := killPollInterval
 	t.Cleanup(func() {
+		readAncestors = origReadAncestors
+		selfPID = origSelfPID
 		newManagedProcess = origNewManagedProcess
 		currentGOOS = origGOOS
 		killGracePeriod = origKillGracePeriod
 		killPollInterval = origKillPollInterval
 	})
 	currentGOOS = goos
+	readAncestors = func(context.Context) ancestry { return nil }
 	killGracePeriod = 5 * time.Millisecond
 	killPollInterval = 1 * time.Millisecond
 }
@@ -407,10 +424,10 @@ func TestKillWithUnknownStartTimeSendsNoSignal(t *testing.T) {
 			proc := &fakeProcess{}
 			useManagedProcess(t, 1212, proc)
 
-			got := NewProcessService().Kill(context.Background(), listener.OwnerProcess{
+			got := NewProcessService().Kill(context.Background(), Target{Owner: listener.OwnerProcess{
 				PID:       1212,
 				StartTime: listener.UnknownStartTime(tt.reason),
-			})
+			}})
 
 			if got.Kind != tt.wantKind || got.Reason != tt.wantReason {
 				t.Fatalf("expected kind %d reason %d, got %+v", tt.wantKind, tt.wantReason, got)
@@ -432,7 +449,7 @@ func TestKillDoesNotSignalAReusedPID(t *testing.T) {
 			proc := &fakeProcess{opens: []fakeOpen{reusedPID}}
 			useManagedProcess(t, 1313, proc)
 
-			got := NewProcessService().Kill(context.Background(), owner(1313))
+			got := NewProcessService().Kill(context.Background(), target(1313))
 
 			if got.Kind != OutcomeAlreadyGone || !got.PIDReused {
 				t.Fatalf("expected already gone with the PID reused, got %+v", got)
@@ -463,7 +480,7 @@ func TestKillEndingDuringGracePeriodIsKilledWithoutSIGKILL(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			got := NewProcessService().Kill(ctx, owner(1414))
+			got := NewProcessService().Kill(ctx, target(1414))
 
 			if got.Kind != OutcomeKilled {
 				t.Fatalf("expected killed, got %+v", got)
@@ -493,7 +510,7 @@ func TestKillChecksIdentityAgainRightBeforeSIGKILL(t *testing.T) {
 			proc := &fakeProcess{opens: []fakeOpen{sameProcess, tt.atSIGKILL}}
 			useManagedProcess(t, 1515, proc)
 
-			got := NewProcessService().Kill(context.Background(), owner(1515))
+			got := NewProcessService().Kill(context.Background(), target(1515))
 
 			if got.Kind != OutcomeKilled {
 				t.Fatalf("expected killed, got %+v", got)
@@ -525,7 +542,7 @@ func TestKillStartTimeReadFailingBeforeFirstSignal(t *testing.T) {
 			proc := &fakeProcess{opens: []fakeOpen{{readErr: tt.readErr}}}
 			useManagedProcess(t, 1616, proc)
 
-			got := NewProcessService().Kill(context.Background(), owner(1616))
+			got := NewProcessService().Kill(context.Background(), target(1616))
 
 			if got.Kind != tt.wantKind || got.PIDReused {
 				t.Fatalf("expected kind %d without PID reuse, got %+v", tt.wantKind, got)
@@ -545,7 +562,7 @@ func TestKillDoesNotSignalAGonePIDOnWindows(t *testing.T) {
 	proc := &fakeProcess{opens: []fakeOpen{goneProcess}}
 	useManagedProcess(t, 1717, proc)
 
-	got := NewProcessService().Kill(context.Background(), owner(1717))
+	got := NewProcessService().Kill(context.Background(), target(1717))
 
 	if got.Kind != OutcomeAlreadyGone || got.PIDReused {
 		t.Fatalf("expected already gone without PID reuse, got %+v", got)
@@ -591,7 +608,7 @@ func startChild(t *testing.T) (listener.OwnerProcess, <-chan struct{}) {
 func TestKillRealProcess(t *testing.T) {
 	child, exited := startChild(t)
 
-	got := NewProcessService().Kill(context.Background(), child)
+	got := NewProcessService().Kill(context.Background(), Target{Owner: child})
 
 	if got.Kind != OutcomeKilled {
 		t.Fatalf("expected killed, got %+v", got)
@@ -607,7 +624,7 @@ func TestKillRealProcessWithAnotherStartTimeLeavesItRunning(t *testing.T) {
 	child, exited := startChild(t)
 	stale := listener.OwnerProcess{PID: child.PID, StartTime: listener.StartTimeAt(child.StartTime.UnixMilli() - 60_000)}
 
-	got := NewProcessService().Kill(context.Background(), stale)
+	got := NewProcessService().Kill(context.Background(), Target{Owner: stale})
 
 	if got.Kind != OutcomeAlreadyGone || !got.PIDReused {
 		t.Fatalf("expected already gone with the PID reused, got %+v", got)

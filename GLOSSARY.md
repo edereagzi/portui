@@ -23,3 +23,7 @@ _Avoid_: Cwd, workdir, dir
 **Kill Impact**:
 The set of **Listeners** that will disappear when an **Owner Process** is killed, i.e. every Listener that process holds, not just the selected one.
 _Avoid_: Blast radius, affected ports
+
+**Protected Process**:
+An **Owner Process** portui refuses to kill, with no override: one of portui's own ancestors (up to and including PID 1, matched by PID plus start time), Docker's port forwarders (`com.docker.backend`, `docker-proxy`, `rootlesskit`, matched on the scanned name), or the Windows system process (PID 4).
+_Avoid_: System process, critical process

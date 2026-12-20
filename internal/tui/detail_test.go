@@ -34,7 +34,11 @@ func (m *mockProcessServiceDetail) GetInfo(ctx context.Context, pid int32) (*pro
 	return &process.Info{PID: pid}, nil
 }
 
-func (m *mockProcessServiceDetail) Kill(ctx context.Context, owner listener.OwnerProcess) process.Outcome {
+func (m *mockProcessServiceDetail) CheckKill(ctx context.Context, target process.Target) (process.Outcome, bool) {
+	return process.Outcome{}, false
+}
+
+func (m *mockProcessServiceDetail) Kill(ctx context.Context, target process.Target) process.Outcome {
 	return process.Killed()
 }
 

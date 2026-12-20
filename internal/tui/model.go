@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/table"
@@ -69,6 +71,9 @@ func (m Model) Init() tea.Cmd {
 }
 
 const confirmDialogLines = 6
+
+// killCheckTimeout bounds the Protected Process check run when x is pressed.
+const killCheckTimeout = 2 * time.Second
 
 // rebuildTable recomputes the displayed Listeners and the table rows, which
 // are kept in the same order, and puts the cursor back on the row it was on
@@ -271,15 +276,7 @@ func (m Model) detailKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if key.Matches(msg, Keys.Kill) && m.selectedEntry != nil {
-		if isUnkillableEntry(m.selectedEntry) {
-			m.statusMsg = "✗ Kill not available for this entry on current OS"
-			m.statusIsErr = true
-			m.statusGeneration++
-			return m, statusClearCmd(m.statusGeneration)
-		}
-		m.confirmImpactPorts = listener.KillImpact(m.entries, m.selectedEntry.PID)
-		m.state = stateConfirmKill
-		m.rebuildTable()
+		return m.startKill(*m.selectedEntry)
 	}
 	return m, nil
 }
@@ -312,18 +309,7 @@ func (m Model) tableKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if entry == nil {
 			return m, nil
 		}
-		if isUnkillableEntry(entry) {
-			m.statusMsg = "✗ Kill not available for this entry on current OS"
-			m.statusIsErr = true
-			m.statusGeneration++
-			return m, statusClearCmd(m.statusGeneration)
-		}
-		entryCopy := *entry
-		m.selectedEntry = &entryCopy
-		m.confirmImpactPorts = listener.KillImpact(m.entries, entryCopy.PID)
-		m.state = stateConfirmKill
-		m.rebuildTable()
-		return m, nil
+		return m.startKill(*entry)
 	case key.Matches(msg, Keys.Refresh):
 		if m.scanInFlight {
 			m.refreshNeeded = true
@@ -337,6 +323,35 @@ func (m Model) tableKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	updatedTable, cmd := m.table.Update(msg)
 	m.table = updatedTable
 	return m, cmd
+}
+
+// startKill opens the kill confirmation for entry's Owner Process, unless
+// the row has no known Owner Process or the process layer refuses the kill
+// up front (a Protected Process, or an identity it can't verify). A refusal
+// shows in the status line and leaves the screen as it was.
+func (m Model) startKill(entry listener.Listener) (tea.Model, tea.Cmd) {
+	if entry.PID <= 0 {
+		return m.showStatusError("✗ Kill not available for this entry on current OS")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), killCheckTimeout)
+	defer cancel()
+	if outcome, refused := m.processService.CheckKill(ctx, process.TargetOf(entry)); refused {
+		msg, _ := formatKillOutcome(entry, outcome)
+		return m.showStatusError(msg)
+	}
+	m.selectedEntry = &entry
+	m.confirmImpactPorts = listener.KillImpact(m.entries, entry.PID)
+	m.state = stateConfirmKill
+	m.rebuildTable()
+	return m, nil
+}
+
+// showStatusError shows msg as an error in the status line until it clears.
+func (m Model) showStatusError(msg string) (tea.Model, tea.Cmd) {
+	m.statusMsg = msg
+	m.statusIsErr = true
+	m.statusGeneration++
+	return m, statusClearCmd(m.statusGeneration)
 }
 
 // exitConfirmKill closes the kill confirmation and returns to the table.

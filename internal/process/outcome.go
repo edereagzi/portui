@@ -35,23 +35,29 @@ const (
 	RefusedIdentityUnverifiable
 	// RefusedSystemProcess: the Owner Process is the Windows system process.
 	RefusedSystemProcess
+	// RefusedRootlessDocker: the Owner Process is rootless Docker's port
+	// forwarder, rootlesskit.
+	RefusedRootlessDocker
 )
 
-// String explains the refusal in words a user can act on.
+// String explains the refusal in words a user can act on. The Docker
+// reasons say what killing the process would do.
 func (r RefusalReason) String() string {
 	switch r {
 	case RefusedAncestor:
-		return "portui is running inside it"
+		return "ancestor of portui"
 	case RefusedDockerDesktop:
-		return "it would stop Docker Desktop and every container"
+		return "stops Docker Desktop and every container"
 	case RefusedDockerForwarder:
-		return "the container would keep running but this port would stop forwarding"
+		return "the container keeps running but this port stops forwarding"
+	case RefusedRootlessDocker:
+		return "stops rootless Docker and every container"
 	case RefusedIdentityUnverifiable:
-		return "its identity can't be verified"
+		return "identity unverifiable"
 	case RefusedSystemProcess:
-		return "it is the Windows system process"
+		return "system process"
 	default:
-		return "it is protected"
+		return "protected process"
 	}
 }
 
