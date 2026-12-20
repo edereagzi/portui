@@ -45,7 +45,7 @@ func Search(ls []Listener, query string) []Listener {
 		if a.Port != b.Port {
 			return a.Port < b.Port
 		}
-		if ah, bh := a.BindHost(), b.BindHost(); ah != bh {
+		if ah, bh := a.BindAddress, b.BindAddress; ah != bh {
 			return ah < bh
 		}
 		return a.PID < b.PID
@@ -120,5 +120,5 @@ func matchesPlainToken(l Listener, token string) bool {
 		strings.Contains(processLower, token) ||
 		strings.HasPrefix(pidStr, token) ||
 		strings.Contains(strings.ToLower(l.User), token) ||
-		strings.Contains(strings.ToLower(l.BindHost()), token)
+		strings.Contains(strings.ToLower(l.BindAddress), token)
 }

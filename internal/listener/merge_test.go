@@ -1,28 +1,60 @@
 package listener
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
-func TestDeduplicateByPortPID(t *testing.T) {
+func TestMergeKeepsListenersThatDifferOnlyByBindAddressApart(t *testing.T) {
+	tests := []struct {
+		name  string
+		binds []string
+	}{
+		{name: "IPv6 loopback and IPv6 wildcard", binds: []string{"::1", "::"}},
+		{name: "IPv4 loopback and IPv6 loopback", binds: []string{"127.0.0.1", "::1"}},
+		{name: "IPv4 wildcard and IPv6 wildcard", binds: []string{"0.0.0.0", "::"}},
+		{name: "wildcard and loopback", binds: []string{"0.0.0.0", "127.0.0.1"}},
+		{name: "loopback and wildcard", binds: []string{"127.0.0.1", "0.0.0.0"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var entries []Listener
+			for _, bind := range tt.binds {
+				entries = append(entries, Listener{Port: 3000, PID: 100, StartTime: StartTimeAt(1000), BindAddress: bind})
+			}
+
+			var got []string
+			for _, l := range Merge(entries) {
+				got = append(got, l.BindAddress)
+			}
+			if !reflect.DeepEqual(got, tt.binds) {
+				t.Fatalf("expected one row per Bind Address %v, got %v", tt.binds, got)
+			}
+		})
+	}
+}
+
+func TestMergeCollapsesExactDuplicates(t *testing.T) {
+	// One process holding the same Listener through two descriptors.
 	entries := []Listener{
-		{Port: 3000, PID: 100, ProcessName: "node", LocalAddr: "*:3000"},
-		{Port: 3000, PID: 100, ProcessName: "node", LocalAddr: "127.0.0.1:3000"},
-		{Port: 5432, PID: 200, ProcessName: "postgres", LocalAddr: "127.0.0.1:5432"},
+		{Port: 3000, PID: 100, StartTime: StartTimeAt(1000), BindAddress: "0.0.0.0", ProcessName: "node"},
+		{Port: 5432, PID: 200, StartTime: StartTimeAt(1000), BindAddress: "127.0.0.1", ProcessName: "postgres"},
+		{Port: 3000, PID: 100, StartTime: StartTimeAt(1000), BindAddress: "0.0.0.0", ProcessName: "node"},
 	}
 
-	deduped := Merge(entries)
-	if len(deduped) != 2 {
-		t.Fatalf("expected 2 deduplicated entries, got %d", len(deduped))
-	}
-	if deduped[0].LocalAddr != "127.0.0.1:3000" {
-		t.Fatalf("expected specific addr preferred over wildcard, got %q", deduped[0].LocalAddr)
+	merged := Merge(entries)
+	want := []Listener{entries[0], entries[1]}
+	if !reflect.DeepEqual(merged, want) {
+		t.Fatalf("expected exact duplicates to merge\n got %+v\nwant %+v", merged, want)
 	}
 }
 
 func TestMergeKeepsDifferentOwnerProcessesWithTheSamePIDApart(t *testing.T) {
 	entries := []Listener{
-		{Port: 3000, PID: 100, StartTime: StartTimeAt(1000), LocalAddr: "127.0.0.1:3000"},
-		{Port: 3000, PID: 100, StartTime: StartTimeAt(2000), LocalAddr: "127.0.0.1:3000"},
-		{Port: 3000, PID: 100, StartTime: StartTimeAt(1000), LocalAddr: "127.0.0.1:3000"},
+		{Port: 3000, PID: 100, StartTime: StartTimeAt(1000), BindAddress: "127.0.0.1"},
+		{Port: 3000, PID: 100, StartTime: StartTimeAt(2000), BindAddress: "127.0.0.1"},
+		{Port: 3000, PID: 100, StartTime: StartTimeAt(1000), BindAddress: "127.0.0.1"},
 	}
 
 	merged := Merge(entries)
@@ -34,30 +66,14 @@ func TestMergeKeepsDifferentOwnerProcessesWithTheSamePIDApart(t *testing.T) {
 	}
 }
 
-func TestDeduplicatePreservesUniqueEntries(t *testing.T) {
+func TestMergeKeepsDifferentOwnerProcessesOnTheSameListenerApart(t *testing.T) {
+	// Forked workers sharing one socket each hold the Listener.
 	entries := []Listener{
-		{Port: 3000, PID: 100, ProcessName: "node", LocalAddr: "127.0.0.1:3000"},
-		{Port: 5432, PID: 200, ProcessName: "postgres", LocalAddr: "127.0.0.1:5432"},
+		{Port: 8000, PID: 100, StartTime: StartTimeAt(1000), BindAddress: "0.0.0.0"},
+		{Port: 8000, PID: 101, StartTime: StartTimeAt(1001), BindAddress: "0.0.0.0"},
 	}
 
-	deduped := Merge(entries)
-	if len(deduped) != 2 {
-		t.Fatalf("expected 2 entries (no duplicates), got %d", len(deduped))
-	}
-}
-
-func TestIsWildcardAddr(t *testing.T) {
-	wildcards := []string{"*:3000", ":::3000", "0.0.0.0:3000"}
-	for _, addr := range wildcards {
-		if !isWildcardAddr(addr) {
-			t.Errorf("expected %q to be wildcard", addr)
-		}
-	}
-
-	specifics := []string{"127.0.0.1:3000", "192.168.1.1:8080", "10.0.0.1:443"}
-	for _, addr := range specifics {
-		if isWildcardAddr(addr) {
-			t.Errorf("expected %q to NOT be wildcard", addr)
-		}
+	if merged := Merge(entries); len(merged) != 2 {
+		t.Fatalf("expected one row per Owner Process, got %+v", merged)
 	}
 }

@@ -39,9 +39,9 @@ func TestRefreshRKeyTriggersRescan(t *testing.T) {
 
 func TestRefreshSelectedRowPreservedAfterRefresh(t *testing.T) {
 	entries := []listener.Listener{
-		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", LocalAddr: "127.0.0.1"},
-		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", LocalAddr: "0.0.0.0"},
-		{Port: 3000, Protocol: "tcp", PID: 9999, ProcessName: "node", User: "eray", LocalAddr: "127.0.0.1"},
+		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", BindAddress: "127.0.0.1"},
+		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", BindAddress: "0.0.0.0"},
+		{Port: 3000, Protocol: "tcp", PID: 9999, ProcessName: "node", User: "eray", BindAddress: "127.0.0.1"},
 	}
 
 	m := newTestModel()
@@ -70,11 +70,11 @@ func TestRefreshSelectedRowPreservedAfterRefresh(t *testing.T) {
 
 func TestRefreshNewPortAppearsAfterRefresh(t *testing.T) {
 	initial := []listener.Listener{
-		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", LocalAddr: "127.0.0.1"},
+		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", BindAddress: "127.0.0.1"},
 	}
 	refreshed := []listener.Listener{
-		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", LocalAddr: "127.0.0.1"},
-		{Port: 9090, Protocol: "tcp", PID: 5678, ProcessName: "new-service", User: "eray", LocalAddr: "127.0.0.1"},
+		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", BindAddress: "127.0.0.1"},
+		{Port: 9090, Protocol: "tcp", PID: 5678, ProcessName: "new-service", User: "eray", BindAddress: "127.0.0.1"},
 	}
 
 	m := newTestModel()
@@ -103,11 +103,11 @@ func TestRefreshNewPortAppearsAfterRefresh(t *testing.T) {
 
 func TestRefreshRemovedPortDisappearsAfterRefresh(t *testing.T) {
 	initial := []listener.Listener{
-		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", LocalAddr: "127.0.0.1"},
-		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", LocalAddr: "0.0.0.0"},
+		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", BindAddress: "127.0.0.1"},
+		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", BindAddress: "0.0.0.0"},
 	}
 	afterRemoval := []listener.Listener{
-		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", LocalAddr: "127.0.0.1"},
+		{Port: 8080, Protocol: "tcp", PID: 1234, ProcessName: "api-server", User: "eray", BindAddress: "127.0.0.1"},
 	}
 
 	m := newTestModel()

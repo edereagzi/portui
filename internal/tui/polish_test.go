@@ -201,7 +201,7 @@ func manyEntries(n int) []listener.Listener {
 	for i := 0; i < n; i++ {
 		entries = append(entries, listener.Listener{
 			Port: uint16(3000 + i), Protocol: "tcp", PID: int32(1000 + i),
-			ProcessName: "node", User: "eray", LocalAddr: "127.0.0.1:3000",
+			ProcessName: "node", User: "eray", BindAddress: "127.0.0.1",
 		})
 	}
 	return entries

@@ -22,7 +22,7 @@ func buildTable(entries []listener.Listener, width, height int) table.Model {
 	for _, entry := range entries {
 		rows = append(rows, table.Row{
 			fmt.Sprintf("%d", entry.Port),
-			entry.BindHost(),
+			entry.BindAddress,
 			entry.ProcessName,
 			fmt.Sprintf("%d", entry.PID),
 			entry.Protocol,

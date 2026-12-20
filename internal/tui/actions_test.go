@@ -171,8 +171,8 @@ func TestKillErrorShowsErrorMessage(t *testing.T) {
 func TestKillUsesSelectedRowPID(t *testing.T) {
 	svc := &mockProcessServiceKill{}
 	entries := []listener.Listener{
-		{Port: 9000, Protocol: "tcp", PID: 7777, ProcessName: "myapp", User: "eray", LocalAddr: "127.0.0.1"},
-		{Port: 9001, Protocol: "tcp", PID: 8888, ProcessName: "otherapp", User: "eray", LocalAddr: "127.0.0.1"},
+		{Port: 9000, Protocol: "tcp", PID: 7777, ProcessName: "myapp", User: "eray", BindAddress: "127.0.0.1"},
+		{Port: 9001, Protocol: "tcp", PID: 8888, ProcessName: "otherapp", User: "eray", BindAddress: "127.0.0.1"},
 	}
 	m := New(mockScanner{}, svc)
 	updated, _ := m.Update(portsLoadedMsg{entries: entries})
@@ -214,11 +214,11 @@ func TestKillShowsPendingStatus(t *testing.T) {
 }
 
 func TestConfirmKillViewShowsImpactSummaryMultiPort(t *testing.T) {
-	entry := &listener.Listener{Port: 3000, PID: 1001, ProcessName: "node", Protocol: "tcp", User: "eray", LocalAddr: "127.0.0.1"}
+	entry := &listener.Listener{Port: 3000, PID: 1001, ProcessName: "node", Protocol: "tcp", User: "eray", BindAddress: "127.0.0.1"}
 	entries := []listener.Listener{
-		{Port: 3000, PID: 1001, ProcessName: "node", Protocol: "tcp", User: "eray", LocalAddr: "127.0.0.1"},
-		{Port: 3001, PID: 1001, ProcessName: "node", Protocol: "tcp", User: "eray", LocalAddr: "127.0.0.1"},
-		{Port: 5432, PID: 4321, ProcessName: "postgres", Protocol: "tcp", User: "postgres", LocalAddr: "127.0.0.1"},
+		{Port: 3000, PID: 1001, ProcessName: "node", Protocol: "tcp", User: "eray", BindAddress: "127.0.0.1"},
+		{Port: 3001, PID: 1001, ProcessName: "node", Protocol: "tcp", User: "eray", BindAddress: "127.0.0.1"},
+		{Port: 5432, PID: 4321, ProcessName: "postgres", Protocol: "tcp", User: "postgres", BindAddress: "127.0.0.1"},
 	}
 
 	view := confirmKillView(entry, listener.KillImpact(entries, entry.PID), 0)
@@ -231,9 +231,9 @@ func TestConfirmKillViewShowsImpactSummaryMultiPort(t *testing.T) {
 }
 
 func TestConfirmKillViewShowsSinglePortImpact(t *testing.T) {
-	entry := &listener.Listener{Port: 8080, PID: 1234, ProcessName: "api-server", Protocol: "tcp", User: "eray", LocalAddr: "127.0.0.1"}
+	entry := &listener.Listener{Port: 8080, PID: 1234, ProcessName: "api-server", Protocol: "tcp", User: "eray", BindAddress: "127.0.0.1"}
 	entries := []listener.Listener{
-		{Port: 8080, PID: 1234, ProcessName: "api-server", Protocol: "tcp", User: "eray", LocalAddr: "127.0.0.1"},
+		{Port: 8080, PID: 1234, ProcessName: "api-server", Protocol: "tcp", User: "eray", BindAddress: "127.0.0.1"},
 	}
 
 	view := confirmKillView(entry, listener.KillImpact(entries, entry.PID), 0)
@@ -263,8 +263,8 @@ func TestFormatImpactSummaryTruncatesLongPortList(t *testing.T) {
 func TestConfirmImpactSnapshotStaysStableDuringRefresh(t *testing.T) {
 	svc := &mockProcessServiceKill{}
 	entries := []listener.Listener{
-		{Port: 3000, Protocol: "tcp", PID: 1001, ProcessName: "node", User: "eray", LocalAddr: "127.0.0.1"},
-		{Port: 3001, Protocol: "tcp", PID: 1001, ProcessName: "node", User: "eray", LocalAddr: "127.0.0.1"},
+		{Port: 3000, Protocol: "tcp", PID: 1001, ProcessName: "node", User: "eray", BindAddress: "127.0.0.1"},
+		{Port: 3001, Protocol: "tcp", PID: 1001, ProcessName: "node", User: "eray", BindAddress: "127.0.0.1"},
 	}
 	m := New(mockScanner{}, svc)
 	updated, _ := m.Update(portsLoadedMsg{entries: entries})
@@ -278,7 +278,7 @@ func TestConfirmImpactSnapshotStaysStableDuringRefresh(t *testing.T) {
 	}
 
 	refreshEntries := []listener.Listener{
-		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", LocalAddr: "127.0.0.1"},
+		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", BindAddress: "127.0.0.1"},
 	}
 	updated3, _ := m.Update(portsLoadedMsg{entries: refreshEntries})
 	m = updated3.(Model)
@@ -295,7 +295,7 @@ func TestKillDoesNotOpenConfirmForWindowsSystemPID(t *testing.T) {
 
 	svc := &mockProcessServiceKill{}
 	entries := []listener.Listener{
-		{Port: 80, Protocol: "tcp", PID: 4, ProcessName: "System", User: "NT AUTHORITY\\SYSTEM", LocalAddr: "0.0.0.0"},
+		{Port: 80, Protocol: "tcp", PID: 4, ProcessName: "System", User: "NT AUTHORITY\\SYSTEM", BindAddress: "0.0.0.0"},
 	}
 	m := New(mockScanner{}, svc)
 	updated, _ := m.Update(portsLoadedMsg{entries: entries})

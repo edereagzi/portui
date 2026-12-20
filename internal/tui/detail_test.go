@@ -88,9 +88,9 @@ func TestDetailRenderDetailPanel(t *testing.T) {
 		CreateTime: time.Now().Add(-2*time.Hour - 15*time.Minute).UnixMilli(),
 	}
 	entry := &listener.Listener{
-		Port:      80,
-		Protocol:  "TCP",
-		LocalAddr: "0.0.0.0:80",
+		Port:        80,
+		Protocol:    "TCP",
+		BindAddress: "0.0.0.0",
 	}
 
 	got := renderDetailPanel(info, entry, 32)
@@ -191,7 +191,7 @@ func TestDetailEnterKeyReturnsToTable(t *testing.T) {
 
 func TestDetailRenderShowsParentPID(t *testing.T) {
 	info := &process.Info{PID: 1234, Name: "node", ParentPID: 777}
-	entry := &listener.Listener{Port: 3000, Protocol: "tcp", LocalAddr: "127.0.0.1:3000"}
+	entry := &listener.Listener{Port: 3000, Protocol: "tcp", BindAddress: "127.0.0.1"}
 
 	got := renderDetailPanel(info, entry, 60)
 	if !strings.Contains(got, "Parent:") || !strings.Contains(got, "777") {

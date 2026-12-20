@@ -59,6 +59,12 @@ func parseLsofLine(line string) (listener.Listener, bool) {
 		return listener.Listener{}, false
 	}
 
+	family := listener.FamilyUnknown
+	if len(fields) > 4 {
+		family = lsofFamily(fields[4])
+	}
+	bind, family := bindAddress(localAddr[:separator], family)
+
 	return listener.Listener{
 		Port:        uint16(port64),
 		Protocol:    "tcp",
@@ -66,8 +72,21 @@ func parseLsofLine(line string) (listener.Listener, bool) {
 		ProcessName: decodeLsofCommand(fields[0]),
 		User:        fields[2],
 		State:       "LISTEN",
-		LocalAddr:   localAddr,
+		BindAddress: bind,
+		Family:      family,
 	}, true
+}
+
+// lsofFamily reads lsof's TYPE column.
+func lsofFamily(typ string) listener.Family {
+	switch typ {
+	case "IPv4":
+		return listener.IPv4
+	case "IPv6":
+		return listener.IPv6
+	default:
+		return listener.FamilyUnknown
+	}
 }
 
 // decodeLsofCommand turns lsof's \xNN escapes in the COMMAND column back into
