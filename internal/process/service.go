@@ -155,7 +155,10 @@ func (s *GopsutilProcessService) Kill(ctx context.Context, target Target) Outcom
 				return afterTerminate(err)
 			}
 			if err := p.KillWithContext(ctx); err != nil {
-				return afterTerminate(err)
+				if ended, _ := ownerEnded(err); ended {
+					return Killed()
+				}
+				return signalFailed(err)
 			}
 			return Killed()
 		case <-ticker.C:
@@ -201,35 +204,43 @@ func unverifiable(owner listener.OwnerProcess) Outcome {
 	return Refused(RefusedIdentityUnverifiable)
 }
 
+// ownerEnded reports whether err means the Owner Process no longer runs
+// under its PID: the PID is gone or, with pidReused, belongs to another
+// process.
+func ownerEnded(err error) (ended, pidReused bool) {
+	if errors.Is(err, errPIDReused) {
+		return true, true
+	}
+	return Classify(err) == ClassGone, false
+}
+
+// signalFailed is the outcome of a signal the OS rejected for a reason other
+// than the process being gone.
+func signalFailed(err error) Outcome {
+	if Classify(err) == ClassPermissionDenied {
+		return PermissionDenied(err)
+	}
+	return Failed(err)
+}
+
 // beforeFirstSignal turns an error met before the process was signaled into
 // an outcome: a process gone by then was already gone, and nothing was sent
 // to a PID that changed hands.
 func beforeFirstSignal(err error) Outcome {
-	if errors.Is(err, errPIDReused) {
-		return AlreadyGone(true)
+	if ended, pidReused := ownerEnded(err); ended {
+		return AlreadyGone(pidReused)
 	}
-	switch Classify(err) {
-	case ClassGone:
-		return AlreadyGone(false)
-	case ClassPermissionDenied:
-		return PermissionDenied(err)
-	default:
-		return Failed(err)
-	}
+	return signalFailed(err)
 }
 
-// afterTerminate turns an error met after SIGTERM succeeded into an outcome:
-// a process gone by then, or whose PID changed hands, was killed.
+// afterTerminate turns an error from an identity check after SIGTERM
+// succeeded into an outcome. A process gone by then, or whose PID changed
+// hands, was killed. Any other error, permission denied included, is a
+// failure: SIGTERM was just allowed, so retrying with more privileges isn't
+// the fix, and no SIGKILL goes to a PID whose identity can't be checked.
 func afterTerminate(err error) Outcome {
-	if errors.Is(err, errPIDReused) {
+	if ended, _ := ownerEnded(err); ended {
 		return Killed()
 	}
-	switch Classify(err) {
-	case ClassGone:
-		return Killed()
-	case ClassPermissionDenied:
-		return PermissionDenied(err)
-	default:
-		return Failed(err)
-	}
+	return Failed(err)
 }

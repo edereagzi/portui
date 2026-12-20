@@ -233,16 +233,31 @@ func TestKillForceKillsAfterGracePeriodOnUnix(t *testing.T) {
 	}
 }
 
-func TestKillPermissionErrorWhilePollingIsPermissionDenied(t *testing.T) {
-	stubKillSeams(t, "linux")
-	killGracePeriod = 50 * time.Millisecond
-	proc := &fakeProcess{opens: []fakeOpen{sameProcess, {startTime: recordedStart, readErr: syscall.EPERM}}}
-	useManagedProcess(t, 6262, proc)
+func TestKillPermissionErrorCheckingIdentityAfterSIGTERMFailsWithoutSIGKILL(t *testing.T) {
+	denied := fakeOpen{startTime: recordedStart, readErr: syscall.EPERM}
+	tests := []struct {
+		name         string
+		pollInterval time.Duration
+	}{
+		{"on a grace-period poll", time.Millisecond},
+		{"right before SIGKILL", time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stubKillSeams(t, "linux")
+			killPollInterval = tt.pollInterval
+			proc := &fakeProcess{opens: []fakeOpen{sameProcess, denied}}
+			useManagedProcess(t, 6262, proc)
 
-	got := NewProcessService().Kill(context.Background(), target(6262))
+			got := NewProcessService().Kill(context.Background(), target(6262))
 
-	if got.Kind != OutcomePermissionDenied || !errors.Is(got.Err, syscall.EPERM) {
-		t.Fatalf("expected permission denied carrying EPERM, got %+v", got)
+			if got.Kind != OutcomeFailed || !errors.Is(got.Err, syscall.EPERM) {
+				t.Fatalf("expected failed carrying EPERM, got %+v", got)
+			}
+			if proc.terminateCalls != 1 || proc.killCalls != 0 {
+				t.Fatalf("expected one SIGTERM and no SIGKILL, got %d and %d", proc.terminateCalls, proc.killCalls)
+			}
+		})
 	}
 }
 
