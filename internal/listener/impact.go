@@ -1,6 +1,6 @@
 package listener
 
-import "sort"
+import "slices"
 
 // ImpactListener is one Listener in an Owner Process's Kill Impact.
 type ImpactListener struct {
@@ -31,12 +31,8 @@ func KillImpact(ls []Listener, owner OwnerProcess) []ImpactListener {
 		impact = append(impact, ImpactListener{Listener: l, Shared: holders[l.Key()] > 1})
 	}
 
-	sort.SliceStable(impact, func(i, j int) bool {
-		a, b := impact[i].Listener, impact[j].Listener
-		if a.Port != b.Port {
-			return a.Port < b.Port
-		}
-		return a.BindAddress < b.BindAddress
+	slices.SortStableFunc(impact, func(a, b ImpactListener) int {
+		return compareAddress(a.Listener, b.Listener)
 	})
 	return impact
 }

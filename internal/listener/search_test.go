@@ -116,7 +116,7 @@ func TestSearchFilterByPIDPrefix(t *testing.T) {
 	}
 }
 
-func TestFilteredEntriesSortedByPort(t *testing.T) {
+func TestSearchSortsByPort(t *testing.T) {
 	entries := []Listener{
 		{Port: 8080, PID: 1, ProcessName: "a", BindAddress: "127.0.0.1"},
 		{Port: 80, PID: 2, ProcessName: "b", BindAddress: "127.0.0.1"},
