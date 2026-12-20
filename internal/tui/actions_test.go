@@ -324,7 +324,7 @@ func TestKillDoesNotOpenConfirmForWindowsSystemPID(t *testing.T) {
 func oneNodeListener() []listener.Listener {
 	return []listener.Listener{{
 		Port: 3000, Protocol: "tcp", PID: 1234, ProcessName: "node", User: "eray",
-		LocalAddr: "127.0.0.1:3000", StartTime: listener.StartTimeAt(1_700_000_000_000),
+		BindAddress: "127.0.0.1", StartTime: listener.StartTimeAt(1_700_000_000_000),
 	}}
 }
 
