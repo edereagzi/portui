@@ -29,13 +29,13 @@ var currentGOOS = runtime.GOOS
 
 // Info holds details about a running process.
 type Info struct {
-	PID        int32
-	Name       string
-	Cmdline    string
-	User       string
-	MemoryRSS  uint64
-	CreateTime int64
-	ParentPID  int32
+	PID       int32
+	Name      string
+	Cmdline   string
+	User      string
+	MemoryRSS uint64
+	StartTime listener.StartTime
+	ParentPID int32
 }
 
 // Service provides process information and management. A GetInfo error can
@@ -103,7 +103,7 @@ func (s *GopsutilProcessService) GetInfo(ctx context.Context, pid int32) (*Info,
 		info.MemoryRSS = memInfo.RSS
 	}
 	if createTime, err := p.CreateTimeWithContext(ctx); err == nil {
-		info.CreateTime = createTime
+		info.StartTime = listener.StartTimeAt(createTime)
 	}
 	if parentPID, err := p.PpidWithContext(ctx); err == nil {
 		info.ParentPID = parentPID

@@ -29,12 +29,14 @@ func formatMemory(bytes uint64) string {
 	return fmt.Sprintf("%d KB", (bytes+kb-1)/kb)
 }
 
-func formatUptime(createTimeMs int64) string {
-	if createTimeMs <= 0 {
-		return "0m 0s"
+// formatUptime says how long ago started was, or "unknown" when the start
+// time couldn't be read.
+func formatUptime(started listener.StartTime) string {
+	if !started.Known() {
+		return "unknown"
 	}
 
-	age := time.Since(time.UnixMilli(createTimeMs))
+	age := time.Since(started.Time())
 	if age < 0 {
 		age = 0
 	}
@@ -80,7 +82,7 @@ func renderDetailPanel(info *process.Info, entry *listener.Listener, width int) 
 		fmt.Sprintf("%-8s %s", "Memory:", formatMemory(info.MemoryRSS)),
 		fmt.Sprintf("%-8s %d (%s)", "Port:", entry.Port, entry.Protocol),
 		fmt.Sprintf("%-8s %s", "Address:", entry.Address()),
-		fmt.Sprintf("%-8s %s", "Uptime:", formatUptime(info.CreateTime)),
+		fmt.Sprintf("%-8s %s", "Uptime:", formatUptime(info.StartTime)),
 	)
 
 	return style.Render(content)

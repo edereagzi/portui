@@ -67,29 +67,40 @@ func TestDetailFormatMemoryGB(t *testing.T) {
 }
 
 func TestDetailFormatUptimeHours(t *testing.T) {
-	createTime := time.Now().Add(-1 * time.Hour).UnixMilli()
+	started := listener.StartTimeAt(time.Now().Add(-1 * time.Hour).UnixMilli())
 
-	if got := formatUptime(createTime); got != "1h 0m" {
+	if got := formatUptime(started); got != "1h 0m" {
 		t.Fatalf("expected 1h 0m, got %q", got)
 	}
 }
 
 func TestDetailFormatUptimeDays(t *testing.T) {
-	createTime := time.Now().Add(-25 * time.Hour).UnixMilli()
+	started := listener.StartTimeAt(time.Now().Add(-25 * time.Hour).UnixMilli())
 
-	if got := formatUptime(createTime); got != "1d 1h" {
+	if got := formatUptime(started); got != "1d 1h" {
 		t.Fatalf("expected 1d 1h, got %q", got)
+	}
+}
+
+func TestDetailShowsAnUnreadStartTimeAsUnknownUptime(t *testing.T) {
+	info := &process.Info{PID: 1234, Name: "nginx"}
+	entry := &listener.Listener{Port: 80, Protocol: "TCP", BindAddress: "0.0.0.0"}
+
+	got := lineWith(renderDetailPanel(info, entry, 0), "Uptime:")
+
+	if !strings.Contains(got, "unknown") {
+		t.Fatalf("expected an unknown uptime, got %q", got)
 	}
 }
 
 func TestDetailRenderDetailPanel(t *testing.T) {
 	info := &process.Info{
-		PID:        1234,
-		Name:       "nginx",
-		Cmdline:    "/usr/sbin/nginx -g daemon off;",
-		User:       "www-data",
-		MemoryRSS:  45 * 1024 * 1024,
-		CreateTime: time.Now().Add(-2*time.Hour - 15*time.Minute).UnixMilli(),
+		PID:       1234,
+		Name:      "nginx",
+		Cmdline:   "/usr/sbin/nginx -g daemon off;",
+		User:      "www-data",
+		MemoryRSS: 45 * 1024 * 1024,
+		StartTime: listener.StartTimeAt(time.Now().Add(-2*time.Hour - 15*time.Minute).UnixMilli()),
 	}
 	entry := &listener.Listener{
 		Port:        80,

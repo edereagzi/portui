@@ -344,10 +344,7 @@ func (m Model) startKill(entry listener.Listener) (tea.Model, tea.Cmd) {
 	// while it is open; the identity check covers anything that changes.
 	m.selectedEntry = &entry
 	m.killImpact = listener.KillImpact(m.entries, entry.Owner())
-	m.killUptime = "unknown"
-	if entry.StartTime.Known() {
-		m.killUptime = formatUptime(entry.StartTime.UnixMilli())
-	}
+	m.killUptime = formatUptime(entry.StartTime)
 	m.killRunning = false
 	m.state = stateConfirmKill
 	return m, nil
