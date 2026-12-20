@@ -69,6 +69,8 @@ var newManagedProcess = func(pid int32) (managedProcess, error) {
 
 type GopsutilProcessService struct {
 	ancestorsOnce sync.Once
+	// ancestorsRead is closed once ancestors holds portui's ancestor chain.
+	ancestorsRead chan struct{}
 	ancestors     ancestry
 }
 

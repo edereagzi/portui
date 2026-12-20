@@ -72,7 +72,8 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(scanPortsCmd(m.scanner), tickCmd())
 }
 
-// killCheckTimeout bounds the Protected Process check run when x is pressed.
+// killCheckTimeout bounds the Protected Process check run when x is pressed,
+// so the UI never waits longer than this for it.
 const killCheckTimeout = 2 * time.Second
 
 // rebuildTable recomputes the displayed Listeners and the table rows, which

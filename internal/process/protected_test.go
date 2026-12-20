@@ -2,9 +2,12 @@ package process
 
 import (
 	"context"
+	"errors"
 	"os"
+	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	gprocess "github.com/shirou/gopsutil/v4/process"
 
@@ -278,5 +281,90 @@ func TestCheckKillRefusesTheRealParentProcess(t *testing.T) {
 
 	if !refused || got.Reason != RefusedAncestor {
 		t.Fatalf("expected the parent refused as ancestor, got %+v (refused %v)", got, refused)
+	}
+}
+
+// blockAncestorWalk makes reading portui's ancestor chain hang until the
+// returned release is called; the chain it then returns holds shell. The
+// test releases it on cleanup and waits for the walk to finish.
+func blockAncestorWalk(t *testing.T, svc *GopsutilProcessService, shell listener.OwnerProcess) (release func()) {
+	t.Helper()
+	unblock := make(chan struct{})
+	readAncestors = func(context.Context) ancestry {
+		<-unblock
+		return ancestry{shell: true}
+	}
+	var once sync.Once
+	release = func() { once.Do(func() { close(unblock) }) }
+	t.Cleanup(func() {
+		release()
+		// Waiting for the chain orders the walk before the seams are restored.
+		svc.CheckKill(context.Background(), Target{Owner: owner(4242)})
+	})
+	return release
+}
+
+func TestCheckKillDoesNotWaitPastItsContextForTheAncestorChain(t *testing.T) {
+	stubKillSeams(t, "linux")
+	svc := NewProcessService()
+	shell := listener.OwnerProcess{PID: 800, StartTime: listener.StartTimeAt(4_000)}
+	release := blockAncestorWalk(t, svc, shell)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	got, refused := svc.CheckKill(ctx, Target{Owner: shell, Name: "bash"})
+
+	if took := time.Since(began); took > time.Second {
+		t.Fatalf("expected CheckKill to give up with its context, took %v", took)
+	}
+	if !refused || got.Kind != OutcomeFailed || !errors.Is(got.Err, context.DeadlineExceeded) {
+		t.Fatalf("expected a failed check carrying the deadline, got %+v (refused %v)", got, refused)
+	}
+
+	// Once the walk finishes, later checks use the chain it read.
+	release()
+	if got, refused := svc.CheckKill(context.Background(), Target{Owner: shell, Name: "bash"}); !refused || got.Reason != RefusedAncestor {
+		t.Fatalf("expected the shell refused as ancestor, got %+v (refused %v)", got, refused)
+	}
+}
+
+func TestCheckKillRefusesPID1OnUnixWithoutTheAncestorChain(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin"} {
+		t.Run(goos, func(t *testing.T) {
+			stubKillSeams(t, goos)
+			svc := NewProcessService()
+			blockAncestorWalk(t, svc, owner(800))
+
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+			defer cancel()
+			got, refused := svc.CheckKill(ctx, Target{Owner: owner(1), Name: "systemd"})
+
+			if !refused || got.Kind != OutcomeRefused || got.Reason != RefusedAncestor {
+				t.Fatalf("expected PID 1 refused as ancestor, got %+v (refused %v)", got, refused)
+			}
+		})
+	}
+}
+
+func TestWarmUpReadsTheAncestorChainInTheBackground(t *testing.T) {
+	stubKillSeams(t, "linux")
+	shell := listener.OwnerProcess{PID: 800, StartTime: listener.StartTimeAt(4_000)}
+	walked := make(chan struct{})
+	readAncestors = func(context.Context) ancestry {
+		close(walked)
+		return ancestry{shell: true}
+	}
+	svc := NewProcessService()
+
+	svc.WarmUp()
+
+	select {
+	case <-walked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("expected WarmUp to read the ancestor chain")
+	}
+	if got, refused := svc.CheckKill(context.Background(), Target{Owner: shell, Name: "bash"}); !refused || got.Reason != RefusedAncestor {
+		t.Fatalf("expected the shell refused as ancestor, got %+v (refused %v)", got, refused)
 	}
 }
