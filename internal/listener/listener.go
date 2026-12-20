@@ -4,8 +4,10 @@
 package listener
 
 import (
+	"cmp"
 	"net"
 	"strconv"
+	"strings"
 )
 
 // Listener is a TCP socket in the listening state and the Owner Process that
@@ -47,6 +49,11 @@ func (l Listener) ID() ID {
 // so an IPv6 Bind Address shows in brackets: 127.0.0.1:3000, [::1]:3000.
 func (l Listener) Address() string {
 	return net.JoinHostPort(l.BindAddress, strconv.FormatUint(uint64(l.Port), 10))
+}
+
+// compareAddress orders Listeners by port, then Bind Address.
+func compareAddress(a, b Listener) int {
+	return cmp.Or(cmp.Compare(a.Port, b.Port), strings.Compare(a.BindAddress, b.BindAddress))
 }
 
 // Family is the address family of a Bind Address.

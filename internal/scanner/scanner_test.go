@@ -100,6 +100,8 @@ func TestParseLsofOutputNormalizesBindAddress(t *testing.T) {
 		{name: "bracketed IPv6 loopback", line: "node 1 eray 24u IPv6 0x4 0t0 TCP [::1]:3000 (LISTEN)", wantBind: "::1", wantFamily: listener.IPv6},
 		{name: "bracketed IPv6 wildcard", line: "node 1 eray 25u IPv6 0x5 0t0 TCP [::]:3000 (LISTEN)", wantBind: "::", wantFamily: listener.IPv6},
 		{name: "non-canonical IPv6", line: "node 1 eray 26u IPv6 0x6 0t0 TCP [0:0:0:0:0:0:0:1]:3000 (LISTEN)", wantBind: "::1", wantFamily: listener.IPv6},
+		// Kept as reported: unmapping it could merge it with an IPv4 socket on 127.0.0.1.
+		{name: "IPv4-mapped IPv6", line: "node 1 eray 27u IPv6 0x7 0t0 TCP [::ffff:127.0.0.1]:3000 (LISTEN)", wantBind: "::ffff:127.0.0.1", wantFamily: listener.IPv6},
 	}
 
 	for _, tt := range tests {
@@ -241,7 +243,8 @@ func TestGopsutilScannerNormalizesBindAddress(t *testing.T) {
 		{name: "unbracketed IPv6 loopback", ip: "::1", family: syscall.AF_INET6, wantBind: "::1", wantFamily: listener.IPv6},
 		{name: "bracketed IPv6 loopback", ip: "[::1]", family: syscall.AF_INET6, wantBind: "::1", wantFamily: listener.IPv6},
 		{name: "IPv4 loopback", ip: "127.0.0.1", family: syscall.AF_INET, wantBind: "127.0.0.1", wantFamily: listener.IPv4},
-		// Linux prints an IPv4-mapped bind on an IPv6 socket as plain IPv4.
+		// On Linux and Windows the library already prints an IPv4-mapped
+		// bind on an IPv6 socket as plain IPv4.
 		{name: "IPv4 on an IPv6 socket", ip: "127.0.0.1", family: syscall.AF_INET6, wantBind: "127.0.0.1", wantFamily: listener.IPv6},
 	}
 

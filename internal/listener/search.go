@@ -1,8 +1,9 @@
 package listener
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -40,15 +41,8 @@ func Search(ls []Listener, query string) []Listener {
 		}
 	}
 
-	sort.SliceStable(result, func(i, j int) bool {
-		a, b := result[i], result[j]
-		if a.Port != b.Port {
-			return a.Port < b.Port
-		}
-		if ah, bh := a.BindAddress, b.BindAddress; ah != bh {
-			return ah < bh
-		}
-		return a.PID < b.PID
+	slices.SortStableFunc(result, func(a, b Listener) int {
+		return cmp.Or(compareAddress(a, b), cmp.Compare(a.PID, b.PID))
 	})
 
 	return result

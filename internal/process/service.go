@@ -29,13 +29,13 @@ var currentGOOS = runtime.GOOS
 
 // Info holds details about a running process.
 type Info struct {
-	PID        int32
-	Name       string
-	Cmdline    string
-	User       string
-	MemoryRSS  uint64
-	CreateTime int64
-	ParentPID  int32
+	PID       int32
+	Name      string
+	Cmdline   string
+	User      string
+	MemoryRSS uint64
+	StartTime listener.StartTime
+	ParentPID int32
 }
 
 // Service provides process information and management. A GetInfo error can
@@ -69,6 +69,8 @@ var newManagedProcess = func(pid int32) (managedProcess, error) {
 
 type GopsutilProcessService struct {
 	ancestorsOnce sync.Once
+	// ancestorsRead is closed once ancestors holds portui's ancestor chain.
+	ancestorsRead chan struct{}
 	ancestors     ancestry
 }
 
@@ -101,7 +103,7 @@ func (s *GopsutilProcessService) GetInfo(ctx context.Context, pid int32) (*Info,
 		info.MemoryRSS = memInfo.RSS
 	}
 	if createTime, err := p.CreateTimeWithContext(ctx); err == nil {
-		info.CreateTime = createTime
+		info.StartTime = listener.StartTimeAt(createTime)
 	}
 	if parentPID, err := p.PpidWithContext(ctx); err == nil {
 		info.ParentPID = parentPID
@@ -155,7 +157,10 @@ func (s *GopsutilProcessService) Kill(ctx context.Context, target Target) Outcom
 				return afterTerminate(err)
 			}
 			if err := p.KillWithContext(ctx); err != nil {
-				return afterTerminate(err)
+				if ended, _ := ownerEnded(err); ended {
+					return Killed()
+				}
+				return signalFailed(err)
 			}
 			return Killed()
 		case <-ticker.C:
@@ -171,17 +176,11 @@ func (s *GopsutilProcessService) Kill(ctx context.Context, target Target) Outcom
 var errPIDReused = errors.New("PID belongs to another process")
 
 // openOwner opens a new handle on the Owner Process's PID and checks that the
-// PID still has the recorded start time. It never reuses an earlier handle:
-// the library caches the start time on the handle, so an old handle would
-// never notice the PID changing hands. It fails with errPIDReused when the
+// PID still has the recorded start time. It fails with errPIDReused when the
 // start time differs, and with an error Classify reports as ClassGone when
 // the PID is gone.
 func openOwner(ctx context.Context, owner listener.OwnerProcess) (managedProcess, error) {
-	p, err := newManagedProcess(owner.PID)
-	if err != nil {
-		return nil, err
-	}
-	started, err := p.CreateTimeWithContext(ctx)
+	p, started, err := openFresh(ctx, owner.PID)
 	if err != nil {
 		return nil, err
 	}
@@ -189,6 +188,22 @@ func openOwner(ctx context.Context, owner listener.OwnerProcess) (managedProcess
 		return nil, errPIDReused
 	}
 	return p, nil
+}
+
+// openFresh opens a new handle on pid and reads the start time through it.
+// Every identity check goes through here and never reuses an earlier handle:
+// the library caches the start time on the handle, so an old handle would
+// never notice the PID changing hands.
+func openFresh(ctx context.Context, pid int32) (managedProcess, int64, error) {
+	p, err := newManagedProcess(pid)
+	if err != nil {
+		return nil, 0, err
+	}
+	started, err := p.CreateTimeWithContext(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	return p, started, nil
 }
 
 // unverifiable is the outcome of a kill whose recorded start time is
@@ -201,35 +216,43 @@ func unverifiable(owner listener.OwnerProcess) Outcome {
 	return Refused(RefusedIdentityUnverifiable)
 }
 
+// ownerEnded reports whether err means the Owner Process no longer runs
+// under its PID: the PID is gone or, with pidReused, belongs to another
+// process.
+func ownerEnded(err error) (ended, pidReused bool) {
+	if errors.Is(err, errPIDReused) {
+		return true, true
+	}
+	return Classify(err) == ClassGone, false
+}
+
+// signalFailed is the outcome of a signal the OS rejected for a reason other
+// than the process being gone.
+func signalFailed(err error) Outcome {
+	if Classify(err) == ClassPermissionDenied {
+		return PermissionDenied(err)
+	}
+	return Failed(err)
+}
+
 // beforeFirstSignal turns an error met before the process was signaled into
 // an outcome: a process gone by then was already gone, and nothing was sent
 // to a PID that changed hands.
 func beforeFirstSignal(err error) Outcome {
-	if errors.Is(err, errPIDReused) {
-		return AlreadyGone(true)
+	if ended, pidReused := ownerEnded(err); ended {
+		return AlreadyGone(pidReused)
 	}
-	switch Classify(err) {
-	case ClassGone:
-		return AlreadyGone(false)
-	case ClassPermissionDenied:
-		return PermissionDenied(err)
-	default:
-		return Failed(err)
-	}
+	return signalFailed(err)
 }
 
-// afterTerminate turns an error met after SIGTERM succeeded into an outcome:
-// a process gone by then, or whose PID changed hands, was killed.
+// afterTerminate turns an error from an identity check after SIGTERM
+// succeeded into an outcome. A process gone by then, or whose PID changed
+// hands, was killed. Any other error, permission denied included, is a
+// failure: SIGTERM was just allowed, so retrying with more privileges isn't
+// the fix, and no SIGKILL goes to a PID whose identity can't be checked.
 func afterTerminate(err error) Outcome {
-	if errors.Is(err, errPIDReused) {
+	if ended, _ := ownerEnded(err); ended {
 		return Killed()
 	}
-	switch Classify(err) {
-	case ClassGone:
-		return Killed()
-	case ClassPermissionDenied:
-		return PermissionDenied(err)
-	default:
-		return Failed(err)
-	}
+	return Failed(err)
 }

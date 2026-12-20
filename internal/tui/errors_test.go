@@ -44,13 +44,13 @@ func TestFormatScanStatusLsofMissing(t *testing.T) {
 	}
 }
 
-func TestFormatUnkillableEntryInfoWindowsPID4(t *testing.T) {
+func TestFormatDetailsUnavailableWindowsPID4(t *testing.T) {
 	origGOOS := currentErrorsGOOS
 	currentErrorsGOOS = "windows"
 	t.Cleanup(func() { currentErrorsGOOS = origGOOS })
 
-	msg := formatUnkillableEntryInfo(&listener.Listener{PID: 4})
+	msg := formatDetailsUnavailable(&listener.Listener{PID: 4})
 	if !strings.Contains(msg, "Windows") {
-		t.Fatalf("expected Windows-specific unkillable hint, got %q", msg)
+		t.Fatalf("expected Windows-specific hint, got %q", msg)
 	}
 }
