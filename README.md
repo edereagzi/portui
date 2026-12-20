@@ -106,6 +106,8 @@ If you installed with Homebrew, use `brew upgrade portui` instead so Homebrew ke
 | Esc | Back / close |
 | q / Ctrl+C | Quit (Ctrl+C on every screen) |
 
+Pressing `x` opens the kill confirmation: an overlay centered over the table that names the process (name, PID, user, uptime) and lists every Listener it holds as `bind:port`, marking the ones another process also holds as "may stay open". Its contents don't change while it is open. After `y` it shows the kill running and ignores further keys until the result arrives, so a second `y` never sends a second kill.
+
 In search every printable key, `q` included, goes into the filter, and on the kill confirmation only Confirm and Cancel act, so Ctrl+C is the only way to quit from those two screens.
 
 ## Requirements
