@@ -1,4 +1,4 @@
-.PHONY: build test vet clean install lint
+.PHONY: build test vet check clean install lint
 
 build:
 	go build -o dist/portui ./cmd/portui
@@ -8,6 +8,11 @@ test:
 
 vet:
 	go vet ./...
+
+check:
+	go vet ./...
+	go test -race ./...
+	go build ./...
 
 lint:
 	@golangci-lint run 2>/dev/null || echo "golangci-lint not installed, skipping"

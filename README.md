@@ -125,7 +125,7 @@ Every developer has typed `lsof -i :3000` to find what's eating their port. port
 
 ## Contributing
 
-See `CONTRIBUTING.md` for branch naming and PR/issue linking workflow.
+`make check` runs the same checks as CI.
 
 ## License
 
