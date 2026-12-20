@@ -8,7 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
+	"github.com/edereagzi/portui/internal/process"
 )
 
 type mockProcessServiceKill struct {
@@ -16,8 +17,8 @@ type mockProcessServiceKill struct {
 	killedPIDs []int32
 }
 
-func (m *mockProcessServiceKill) GetInfo(ctx context.Context, pid int32) (*types.ProcessInfo, error) {
-	return &types.ProcessInfo{PID: pid}, nil
+func (m *mockProcessServiceKill) GetInfo(ctx context.Context, pid int32) (*process.Info, error) {
+	return &process.Info{PID: pid}, nil
 }
 
 func (m *mockProcessServiceKill) Kill(ctx context.Context, pid int32) error {
@@ -161,7 +162,7 @@ func TestKillErrorShowsErrorMessage(t *testing.T) {
 
 func TestKillUsesSelectedRowPID(t *testing.T) {
 	svc := &mockProcessServiceKill{}
-	entries := []types.PortEntry{
+	entries := []listener.Listener{
 		{Port: 9000, Protocol: "tcp", PID: 7777, ProcessName: "myapp", User: "eray", LocalAddr: "127.0.0.1"},
 		{Port: 9001, Protocol: "tcp", PID: 8888, ProcessName: "otherapp", User: "eray", LocalAddr: "127.0.0.1"},
 	}
@@ -205,14 +206,14 @@ func TestKillShowsPendingStatus(t *testing.T) {
 }
 
 func TestConfirmKillViewShowsImpactSummaryMultiPort(t *testing.T) {
-	entry := &types.PortEntry{Port: 3000, PID: 1001, ProcessName: "node", Protocol: "tcp", User: "eray", LocalAddr: "127.0.0.1"}
-	entries := []types.PortEntry{
+	entry := &listener.Listener{Port: 3000, PID: 1001, ProcessName: "node", Protocol: "tcp", User: "eray", LocalAddr: "127.0.0.1"}
+	entries := []listener.Listener{
 		{Port: 3000, PID: 1001, ProcessName: "node", Protocol: "tcp", User: "eray", LocalAddr: "127.0.0.1"},
 		{Port: 3001, PID: 1001, ProcessName: "node", Protocol: "tcp", User: "eray", LocalAddr: "127.0.0.1"},
 		{Port: 5432, PID: 4321, ProcessName: "postgres", Protocol: "tcp", User: "postgres", LocalAddr: "127.0.0.1"},
 	}
 
-	view := confirmKillView(entry, impactedPortsByPID(entries, entry.PID), 0)
+	view := confirmKillView(entry, listener.KillImpact(entries, entry.PID), 0)
 	if !strings.Contains(view, "Affects 2 listening ports") {
 		t.Fatalf("expected impact summary in confirm dialog, got: %q", view)
 	}
@@ -222,12 +223,12 @@ func TestConfirmKillViewShowsImpactSummaryMultiPort(t *testing.T) {
 }
 
 func TestConfirmKillViewShowsSinglePortImpact(t *testing.T) {
-	entry := &types.PortEntry{Port: 8080, PID: 1234, ProcessName: "api-server", Protocol: "tcp", User: "eray", LocalAddr: "127.0.0.1"}
-	entries := []types.PortEntry{
+	entry := &listener.Listener{Port: 8080, PID: 1234, ProcessName: "api-server", Protocol: "tcp", User: "eray", LocalAddr: "127.0.0.1"}
+	entries := []listener.Listener{
 		{Port: 8080, PID: 1234, ProcessName: "api-server", Protocol: "tcp", User: "eray", LocalAddr: "127.0.0.1"},
 	}
 
-	view := confirmKillView(entry, impactedPortsByPID(entries, entry.PID), 0)
+	view := confirmKillView(entry, listener.KillImpact(entries, entry.PID), 0)
 	if !strings.Contains(view, "Affects 1 listening port") {
 		t.Fatalf("expected single-port impact summary, got: %q", view)
 	}
@@ -253,7 +254,7 @@ func TestFormatImpactSummaryTruncatesLongPortList(t *testing.T) {
 
 func TestConfirmImpactSnapshotStaysStableDuringRefresh(t *testing.T) {
 	svc := &mockProcessServiceKill{}
-	entries := []types.PortEntry{
+	entries := []listener.Listener{
 		{Port: 3000, Protocol: "tcp", PID: 1001, ProcessName: "node", User: "eray", LocalAddr: "127.0.0.1"},
 		{Port: 3001, Protocol: "tcp", PID: 1001, ProcessName: "node", User: "eray", LocalAddr: "127.0.0.1"},
 	}
@@ -268,7 +269,7 @@ func TestConfirmImpactSnapshotStaysStableDuringRefresh(t *testing.T) {
 		t.Fatalf("expected initial snapshot to show 2 ports, got %q", got)
 	}
 
-	refreshEntries := []types.PortEntry{
+	refreshEntries := []listener.Listener{
 		{Port: 5432, Protocol: "tcp", PID: 4321, ProcessName: "postgres", User: "postgres", LocalAddr: "127.0.0.1"},
 	}
 	updated3, _ := m.Update(portsLoadedMsg{entries: refreshEntries})
@@ -285,7 +286,7 @@ func TestKillDoesNotOpenConfirmForWindowsSystemPID(t *testing.T) {
 	currentTuiGOOS = "windows"
 
 	svc := &mockProcessServiceKill{}
-	entries := []types.PortEntry{
+	entries := []listener.Listener{
 		{Port: 80, Protocol: "tcp", PID: 4, ProcessName: "System", User: "NT AUTHORITY\\SYSTEM", LocalAddr: "0.0.0.0"},
 	}
 	m := New(mockScanner{}, svc)

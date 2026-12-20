@@ -6,18 +6,18 @@ import (
 	"context"
 	"os/exec"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
 )
 
 func init() {
-	newLsofScanner = func() types.PortScanner {
+	newLsofScanner = func() Scanner {
 		return &LsofScanner{}
 	}
 }
 
 type LsofScanner struct{}
 
-func (s *LsofScanner) Scan(ctx context.Context) ([]types.PortEntry, error) {
+func (s *LsofScanner) Scan(ctx context.Context) ([]listener.Listener, error) {
 	cmd := exec.CommandContext(ctx, "lsof", "+c", "0", "-nP", "-iTCP", "-sTCP:LISTEN")
 	output, err := cmd.Output()
 	if err != nil {
@@ -26,7 +26,7 @@ func (s *LsofScanner) Scan(ctx context.Context) ([]types.PortEntry, error) {
 
 	entries := parseLsofOutput(output)
 	if entries == nil {
-		return []types.PortEntry{}, nil
+		return []listener.Listener{}, nil
 	}
 	return entries, nil
 }

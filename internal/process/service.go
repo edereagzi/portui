@@ -8,13 +8,28 @@ import (
 	"time"
 
 	gprocess "github.com/shirou/gopsutil/v4/process"
-
-	"github.com/edereagzi/portui/internal/types"
 )
 
 var killGracePeriod = 3 * time.Second
 var killPollInterval = 200 * time.Millisecond
 var currentGOOS = runtime.GOOS
+
+// Info holds details about a running process.
+type Info struct {
+	PID        int32
+	Name       string
+	Cmdline    string
+	User       string
+	MemoryRSS  uint64
+	CreateTime int64
+	ParentPID  int32
+}
+
+// Service provides process information and management.
+type Service interface {
+	GetInfo(ctx context.Context, pid int32) (*Info, error)
+	Kill(ctx context.Context, pid int32) error
+}
 
 type managedProcess interface {
 	TerminateWithContext(ctx context.Context) error
@@ -32,7 +47,7 @@ func NewProcessService() *GopsutilProcessService {
 	return &GopsutilProcessService{}
 }
 
-func (s *GopsutilProcessService) GetInfo(ctx context.Context, pid int32) (*types.ProcessInfo, error) {
+func (s *GopsutilProcessService) GetInfo(ctx context.Context, pid int32) (*Info, error) {
 	if pid <= 0 {
 		return nil, fmt.Errorf("invalid PID %d", pid)
 	}
@@ -42,7 +57,7 @@ func (s *GopsutilProcessService) GetInfo(ctx context.Context, pid int32) (*types
 		return nil, wrapProcessError(pid, err)
 	}
 
-	info := &types.ProcessInfo{PID: pid}
+	info := &Info{PID: pid}
 
 	if name, err := p.NameWithContext(ctx); err == nil {
 		info.Name = name

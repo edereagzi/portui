@@ -5,12 +5,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
 )
 
-func parseLsofOutput(output []byte) []types.PortEntry {
+func parseLsofOutput(output []byte) []listener.Listener {
 	lines := bytes.Split(output, []byte("\n"))
-	entries := make([]types.PortEntry, 0, len(lines))
+	entries := make([]listener.Listener, 0, len(lines))
 
 	for _, rawLine := range lines {
 		entry, ok := parseLsofLine(string(rawLine))
@@ -25,23 +25,23 @@ func parseLsofOutput(output []byte) []types.PortEntry {
 
 const listenSuffix = " (LISTEN)"
 
-func parseLsofLine(line string) (types.PortEntry, bool) {
+func parseLsofLine(line string) (listener.Listener, bool) {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" || !strings.HasSuffix(trimmed, "(LISTEN)") {
-		return types.PortEntry{}, false
+		return listener.Listener{}, false
 	}
 
 	fields := strings.Fields(trimmed)
 	if len(fields) < 4 {
-		return types.PortEntry{}, false
+		return listener.Listener{}, false
 	}
 	if fields[0] == "COMMAND" {
-		return types.PortEntry{}, false
+		return listener.Listener{}, false
 	}
 
 	pid64, err := strconv.ParseInt(fields[1], 10, 32)
 	if err != nil {
-		return types.PortEntry{}, false
+		return listener.Listener{}, false
 	}
 
 	localAddr := trimmed[:len(trimmed)-len(listenSuffix)]
@@ -51,15 +51,15 @@ func parseLsofLine(line string) (types.PortEntry, bool) {
 
 	separator := strings.LastIndex(localAddr, ":")
 	if separator == -1 || separator == len(localAddr)-1 {
-		return types.PortEntry{}, false
+		return listener.Listener{}, false
 	}
 
 	port64, err := strconv.ParseUint(localAddr[separator+1:], 10, 16)
 	if err != nil {
-		return types.PortEntry{}, false
+		return listener.Listener{}, false
 	}
 
-	return types.PortEntry{
+	return listener.Listener{
 		Port:        uint16(port64),
 		Protocol:    "tcp",
 		PID:         int32(pid64),

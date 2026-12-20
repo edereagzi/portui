@@ -7,7 +7,7 @@ import (
 	gnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
 )
 
 type processInfo interface {
@@ -23,13 +23,13 @@ var newProcess = func(pid int32) (processInfo, error) {
 
 type GopsutilScanner struct{}
 
-func (s *GopsutilScanner) Scan(ctx context.Context) ([]types.PortEntry, error) {
+func (s *GopsutilScanner) Scan(ctx context.Context) ([]listener.Listener, error) {
 	conns, err := connectionsWithContext(ctx, "tcp")
 	if err != nil {
 		return nil, err
 	}
 
-	entries := make([]types.PortEntry, 0, len(conns))
+	entries := make([]listener.Listener, 0, len(conns))
 	procCache := make(map[int32]procMeta)
 
 	for _, conn := range conns {
@@ -40,7 +40,7 @@ func (s *GopsutilScanner) Scan(ctx context.Context) ([]types.PortEntry, error) {
 			continue
 		}
 
-		entry := types.PortEntry{
+		entry := listener.Listener{
 			Port:      uint16(conn.Laddr.Port),
 			Protocol:  "tcp",
 			PID:       int32(conn.Pid),

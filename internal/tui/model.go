@@ -10,7 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
+	"github.com/edereagzi/portui/internal/process"
+	"github.com/edereagzi/portui/internal/scanner"
 )
 
 type appState int
@@ -24,10 +26,10 @@ const (
 )
 
 type Model struct {
-	scanner            types.PortScanner
-	processService     types.ProcessService
-	entries            []types.PortEntry
-	filtered           []types.PortEntry
+	scanner            scanner.Scanner
+	processService     process.Service
+	entries            []listener.Listener
+	filtered           []listener.Listener
 	table              table.Model
 	state              appState
 	width              int
@@ -35,9 +37,9 @@ type Model struct {
 	err                error
 	filterText         string
 	filterInput        textinput.Model
-	selectedEntry      *types.PortEntry
+	selectedEntry      *listener.Listener
 	confirmImpactPorts []uint16
-	detailInfo         *types.ProcessInfo
+	detailInfo         *process.Info
 	statusMsg          string
 	statusIsErr        bool
 	showHelp           bool
@@ -48,7 +50,7 @@ type Model struct {
 	statusGeneration   int64
 }
 
-func New(scanner types.PortScanner, processService types.ProcessService) Model {
+func New(scanner scanner.Scanner, processService process.Service) Model {
 	ti := textinput.New()
 	ti.Placeholder = "Filter..."
 
@@ -70,7 +72,7 @@ const confirmDialogLines = 6
 
 func (m *Model) rebuildTable() {
 	prevRow := m.table.SelectedRow()
-	m.filtered = filteredEntries(m.entries, m.filterText)
+	m.filtered = listener.Search(listener.Merge(m.entries), m.filterText)
 	h := m.height
 	if m.state == stateConfirmKill {
 		h -= confirmDialogLines
@@ -264,7 +266,7 @@ func (m Model) detailKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.statusGeneration++
 			return m, statusClearCmd(m.statusGeneration)
 		}
-		m.confirmImpactPorts = impactedPortsByPID(m.entries, m.selectedEntry.PID)
+		m.confirmImpactPorts = listener.KillImpact(m.entries, m.selectedEntry.PID)
 		m.state = stateConfirmKill
 		m.rebuildTable()
 	}
@@ -307,7 +309,7 @@ func (m Model) tableKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		entryCopy := *entry
 		m.selectedEntry = &entryCopy
-		m.confirmImpactPorts = impactedPortsByPID(m.entries, entryCopy.PID)
+		m.confirmImpactPorts = listener.KillImpact(m.entries, entryCopy.PID)
 		m.state = stateConfirmKill
 		m.rebuildTable()
 		return m, nil

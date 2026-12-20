@@ -9,16 +9,17 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
+	"github.com/edereagzi/portui/internal/process"
 )
 
 type mockProcessServiceDetail struct {
-	info     *types.ProcessInfo
+	info     *process.Info
 	infoErr  error
 	infoPIDs []int32
 }
 
-func (m *mockProcessServiceDetail) GetInfo(ctx context.Context, pid int32) (*types.ProcessInfo, error) {
+func (m *mockProcessServiceDetail) GetInfo(ctx context.Context, pid int32) (*process.Info, error) {
 	m.infoPIDs = append(m.infoPIDs, pid)
 	if m.infoErr != nil {
 		return nil, m.infoErr
@@ -28,14 +29,14 @@ func (m *mockProcessServiceDetail) GetInfo(ctx context.Context, pid int32) (*typ
 		infoCopy.PID = pid
 		return &infoCopy, nil
 	}
-	return &types.ProcessInfo{PID: pid}, nil
+	return &process.Info{PID: pid}, nil
 }
 
 func (m *mockProcessServiceDetail) Kill(ctx context.Context, pid int32) error {
 	return nil
 }
 
-func newDetailTestModel(svc types.ProcessService) Model {
+func newDetailTestModel(svc process.Service) Model {
 	m := New(mockScanner{}, svc)
 	updated, _ := m.Update(portsLoadedMsg{entries: testEntries()})
 	return updated.(Model)
@@ -76,7 +77,7 @@ func TestDetailFormatUptimeDays(t *testing.T) {
 }
 
 func TestDetailRenderDetailPanel(t *testing.T) {
-	info := &types.ProcessInfo{
+	info := &process.Info{
 		PID:        1234,
 		Name:       "nginx",
 		Cmdline:    "/usr/sbin/nginx -g daemon off;",
@@ -84,7 +85,7 @@ func TestDetailRenderDetailPanel(t *testing.T) {
 		MemoryRSS:  45 * 1024 * 1024,
 		CreateTime: time.Now().Add(-2*time.Hour - 15*time.Minute).UnixMilli(),
 	}
-	entry := &types.PortEntry{
+	entry := &listener.Listener{
 		Port:      80,
 		Protocol:  "TCP",
 		LocalAddr: "0.0.0.0:80",
@@ -99,7 +100,7 @@ func TestDetailRenderDetailPanel(t *testing.T) {
 }
 
 func TestDetailEnterKeyTransitionsToDetailState(t *testing.T) {
-	info := &types.ProcessInfo{Name: "api-server", Cmdline: "/usr/bin/api-server"}
+	info := &process.Info{Name: "api-server", Cmdline: "/usr/bin/api-server"}
 	svc := &mockProcessServiceDetail{info: info}
 	m := newDetailTestModel(svc)
 
@@ -153,7 +154,7 @@ func TestDetailEnterKeyIgnoresGetInfoError(t *testing.T) {
 }
 
 func TestDetailEscKeyReturnsToTable(t *testing.T) {
-	svc := &mockProcessServiceDetail{info: &types.ProcessInfo{Name: "api-server"}}
+	svc := &mockProcessServiceDetail{info: &process.Info{Name: "api-server"}}
 	m := newDetailTestModel(svc)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = updated.(Model)
@@ -170,7 +171,7 @@ func TestDetailEscKeyReturnsToTable(t *testing.T) {
 }
 
 func TestDetailEnterKeyReturnsToTable(t *testing.T) {
-	svc := &mockProcessServiceDetail{info: &types.ProcessInfo{Name: "api-server"}}
+	svc := &mockProcessServiceDetail{info: &process.Info{Name: "api-server"}}
 	m := newDetailTestModel(svc)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = updated.(Model)
@@ -187,8 +188,8 @@ func TestDetailEnterKeyReturnsToTable(t *testing.T) {
 }
 
 func TestDetailRenderShowsParentPID(t *testing.T) {
-	info := &types.ProcessInfo{PID: 1234, Name: "node", ParentPID: 777}
-	entry := &types.PortEntry{Port: 3000, Protocol: "tcp", LocalAddr: "127.0.0.1:3000"}
+	info := &process.Info{PID: 1234, Name: "node", ParentPID: 777}
+	entry := &listener.Listener{Port: 3000, Protocol: "tcp", LocalAddr: "127.0.0.1:3000"}
 
 	got := renderDetailPanel(info, entry, 60)
 	if !strings.Contains(got, "Parent:") || !strings.Contains(got, "777") {
