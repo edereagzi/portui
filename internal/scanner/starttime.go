@@ -1,12 +1,10 @@
 package scanner
 
 import (
-	"errors"
-	"io/fs"
-
 	"github.com/shirou/gopsutil/v4/process"
 
 	"github.com/edereagzi/portui/internal/listener"
+	portuiprocess "github.com/edereagzi/portui/internal/process"
 )
 
 func init() {
@@ -36,7 +34,7 @@ func startTimeOf(p processInfo, openErr error) listener.StartTime {
 }
 
 func unknownReason(err error) listener.UnknownReason {
-	if errors.Is(err, fs.ErrPermission) || errors.Is(err, process.ErrorNotPermitted) {
+	if portuiprocess.Classify(err) == portuiprocess.ClassPermissionDenied {
 		return listener.UnknownPermissionDenied
 	}
 	return listener.UnknownOther

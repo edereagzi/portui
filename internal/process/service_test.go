@@ -2,11 +2,17 @@ package process
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	gprocess "github.com/shirou/gopsutil/v4/process"
+
+	"github.com/edereagzi/portui/internal/listener"
 )
 
 type mockManagedProcess struct {
@@ -98,9 +104,9 @@ func TestKillNonExistent(t *testing.T) {
 	svc := NewProcessService()
 	ctx := context.Background()
 
-	err := svc.Kill(ctx, 99999999)
-	if err == nil {
-		t.Fatal("expected error for non-existent PID")
+	got := svc.Kill(ctx, listener.OwnerProcess{PID: 99999999, StartTime: listener.StartTimeAt(1)})
+	if got.Kind != OutcomeAlreadyGone {
+		t.Fatalf("expected already gone for a PID that doesn't exist, got %+v", got)
 	}
 }
 
@@ -120,28 +126,15 @@ func TestErrorMessagesFriendly(t *testing.T) {
 }
 
 func TestKillUsesHardKillOnWindows(t *testing.T) {
-	origNewManagedProcess := newManagedProcess
-	origGOOS := currentGOOS
-	t.Cleanup(func() {
-		newManagedProcess = origNewManagedProcess
-		currentGOOS = origGOOS
-	})
-
+	stubKillSeams(t, "windows")
 	proc := &mockManagedProcess{}
-	newManagedProcess = func(pid int32) (managedProcess, error) {
-		if pid != 4242 {
-			return nil, fmt.Errorf("unexpected pid %d", pid)
-		}
-		return proc, nil
-	}
-	currentGOOS = "windows"
+	useManagedProcess(t, 4242, proc)
 
-	svc := NewProcessService()
-	ctx := context.Background()
-	if err := svc.Kill(ctx, 4242); err != nil {
-		t.Fatalf("Kill returned error: %v", err)
-	}
+	got := NewProcessService().Kill(context.Background(), owner(4242))
 
+	if got.Kind != OutcomeKilled {
+		t.Fatalf("expected killed, got %+v", got)
+	}
 	if proc.terminateCalls != 0 {
 		t.Fatalf("expected no terminate call on windows, got %d", proc.terminateCalls)
 	}
@@ -150,64 +143,34 @@ func TestKillUsesHardKillOnWindows(t *testing.T) {
 	}
 }
 
-func TestKillBlocksWindowsSystemPID4(t *testing.T) {
-	origNewManagedProcess := newManagedProcess
-	origGOOS := currentGOOS
-	t.Cleanup(func() {
-		newManagedProcess = origNewManagedProcess
-		currentGOOS = origGOOS
-	})
-
+func TestKillRefusesWindowsSystemProcess(t *testing.T) {
+	stubKillSeams(t, "windows")
 	called := false
 	newManagedProcess = func(pid int32) (managedProcess, error) {
 		called = true
 		return &mockManagedProcess{}, nil
 	}
-	currentGOOS = "windows"
 
-	svc := NewProcessService()
-	ctx := context.Background()
-	err := svc.Kill(ctx, 4)
-	if err == nil {
-		t.Fatal("expected error for PID 4 on windows")
-	}
-	if !strings.Contains(strings.ToLower(err.Error()), "cannot be terminated") {
-		t.Fatalf("expected system pid message, got %v", err)
+	got := NewProcessService().Kill(context.Background(), owner(4))
+
+	if got.Kind != OutcomeRefused || got.Reason != RefusedSystemProcess {
+		t.Fatalf("expected refused as system process, got %+v", got)
 	}
 	if called {
-		t.Fatal("expected PID 4 guard to fail before process lookup")
+		t.Fatal("expected PID 4 refusal before process lookup")
 	}
 }
 
 func TestKillUsesTerminateFirstOnUnix(t *testing.T) {
-	origNewManagedProcess := newManagedProcess
-	origGOOS := currentGOOS
-	origKillGracePeriod := killGracePeriod
-	origKillPollInterval := killPollInterval
-	t.Cleanup(func() {
-		newManagedProcess = origNewManagedProcess
-		currentGOOS = origGOOS
-		killGracePeriod = origKillGracePeriod
-		killPollInterval = origKillPollInterval
-	})
-
+	stubKillSeams(t, "linux")
 	proc := &mockManagedProcess{runningSeq: []bool{false}}
-	newManagedProcess = func(pid int32) (managedProcess, error) {
-		if pid != 3131 {
-			return nil, fmt.Errorf("unexpected pid %d", pid)
-		}
-		return proc, nil
-	}
-	currentGOOS = "linux"
-	killGracePeriod = 20 * time.Millisecond
-	killPollInterval = 1 * time.Millisecond
+	useManagedProcess(t, 3131, proc)
 
-	svc := NewProcessService()
-	ctx := context.Background()
-	if err := svc.Kill(ctx, 3131); err != nil {
-		t.Fatalf("Kill returned error: %v", err)
-	}
+	got := NewProcessService().Kill(context.Background(), owner(3131))
 
+	if got.Kind != OutcomeKilled {
+		t.Fatalf("expected killed, got %+v", got)
+	}
 	if proc.terminateCalls != 1 {
 		t.Fatalf("expected terminate call on unix path, got %d", proc.terminateCalls)
 	}
@@ -217,34 +180,15 @@ func TestKillUsesTerminateFirstOnUnix(t *testing.T) {
 }
 
 func TestKillForceKillsAfterGracePeriodOnUnix(t *testing.T) {
-	origNewManagedProcess := newManagedProcess
-	origGOOS := currentGOOS
-	origKillGracePeriod := killGracePeriod
-	origKillPollInterval := killPollInterval
-	t.Cleanup(func() {
-		newManagedProcess = origNewManagedProcess
-		currentGOOS = origGOOS
-		killGracePeriod = origKillGracePeriod
-		killPollInterval = origKillPollInterval
-	})
+	stubKillSeams(t, "darwin")
+	proc := &mockManagedProcess{runningSeq: []bool{true}}
+	useManagedProcess(t, 5151, proc)
 
-	proc := &mockManagedProcess{runningSeq: []bool{true, true, true, true}}
-	newManagedProcess = func(pid int32) (managedProcess, error) {
-		if pid != 5151 {
-			return nil, fmt.Errorf("unexpected pid %d", pid)
-		}
-		return proc, nil
+	got := NewProcessService().Kill(context.Background(), owner(5151))
+
+	if got.Kind != OutcomeKilled {
+		t.Fatalf("expected killed, got %+v", got)
 	}
-	currentGOOS = "darwin"
-	killGracePeriod = 5 * time.Millisecond
-	killPollInterval = 1 * time.Millisecond
-
-	svc := NewProcessService()
-	ctx := context.Background()
-	if err := svc.Kill(ctx, 5151); err != nil {
-		t.Fatalf("Kill returned error: %v", err)
-	}
-
 	if proc.terminateCalls != 1 {
 		t.Fatalf("expected terminate call on unix path, got %d", proc.terminateCalls)
 	}
@@ -253,81 +197,171 @@ func TestKillForceKillsAfterGracePeriodOnUnix(t *testing.T) {
 	}
 }
 
-func TestKillReturnsErrorWhenIsRunningFails(t *testing.T) {
-	origNewManagedProcess := newManagedProcess
-	origGOOS := currentGOOS
-	origKillGracePeriod := killGracePeriod
-	origKillPollInterval := killPollInterval
-	t.Cleanup(func() {
-		newManagedProcess = origNewManagedProcess
-		currentGOOS = origGOOS
-		killGracePeriod = origKillGracePeriod
-		killPollInterval = origKillPollInterval
-	})
-
+func TestKillPermissionErrorWhilePollingIsPermissionDenied(t *testing.T) {
+	stubKillSeams(t, "linux")
+	killGracePeriod = 50 * time.Millisecond
 	proc := &mockManagedProcess{
 		runningSeq:  []bool{true},
-		runningErrs: []error{fmt.Errorf("permission denied")},
+		runningErrs: []error{syscall.EPERM},
 	}
-	newManagedProcess = func(pid int32) (managedProcess, error) {
-		if pid != 6262 {
-			return nil, fmt.Errorf("unexpected pid %d", pid)
-		}
-		return proc, nil
-	}
-	currentGOOS = "linux"
-	killGracePeriod = 50 * time.Millisecond
-	killPollInterval = 1 * time.Millisecond
+	useManagedProcess(t, 6262, proc)
 
-	svc := NewProcessService()
-	ctx := context.Background()
-	err := svc.Kill(ctx, 6262)
-	if err == nil {
-		t.Fatal("expected error when IsRunning fails")
-	}
-	if !strings.Contains(strings.ToLower(err.Error()), "permission denied") {
-		t.Fatalf("expected wrapped permission error, got %v", err)
+	got := NewProcessService().Kill(context.Background(), owner(6262))
+
+	if got.Kind != OutcomePermissionDenied || !errors.Is(got.Err, syscall.EPERM) {
+		t.Fatalf("expected permission denied carrying EPERM, got %+v", got)
 	}
 }
 
-func TestKillTreatsGoneAfterDeadlineAsSuccess(t *testing.T) {
-	origNewManagedProcess := newManagedProcess
-	origGOOS := currentGOOS
-	origKillGracePeriod := killGracePeriod
-	origKillPollInterval := killPollInterval
-	t.Cleanup(func() {
-		newManagedProcess = origNewManagedProcess
-		currentGOOS = origGOOS
-		killGracePeriod = origKillGracePeriod
-		killPollInterval = origKillPollInterval
-	})
-
+func TestKillNoSuchProcessOnSIGKILLAfterSIGTERMIsKilled(t *testing.T) {
+	stubKillSeams(t, "darwin")
 	proc := &mockManagedProcess{
-		killErr:    fmt.Errorf("no such process"),
-		runningSeq: []bool{true, true, true, true},
+		killErr:    os.ErrProcessDone,
+		runningSeq: []bool{true},
 	}
-	newManagedProcess = func(pid int32) (managedProcess, error) {
-		if pid != 7272 {
-			return nil, fmt.Errorf("unexpected pid %d", pid)
-		}
-		return proc, nil
-	}
-	currentGOOS = "darwin"
-	killGracePeriod = 5 * time.Millisecond
-	killPollInterval = 1 * time.Millisecond
+	useManagedProcess(t, 7272, proc)
 
-	svc := NewProcessService()
-	ctx := context.Background()
-	if err := svc.Kill(ctx, 7272); err != nil {
-		t.Fatalf("expected success when process vanishes before final kill, got %v", err)
+	got := NewProcessService().Kill(context.Background(), owner(7272))
+
+	if got.Kind != OutcomeKilled {
+		t.Fatalf("expected killed when the process vanishes before SIGKILL, got %+v", got)
 	}
 	if proc.killCalls != 1 {
 		t.Fatalf("expected final kill attempt once, got %d", proc.killCalls)
 	}
 }
 
-func TestIsPermissionDeniedMessageWindowsPhrase(t *testing.T) {
-	if !isPermissionDeniedMessage("access is denied") {
-		t.Fatal("expected windows permission phrase to be recognized")
+func TestKillFirstSignalOutcomes(t *testing.T) {
+	boom := errors.New("boom")
+	tests := []struct {
+		name      string
+		goos      string
+		lookupErr error
+		signalErr error
+		wantKind  OutcomeKind
+		wantErr   error
+	}{
+		{"lookup finds no process", "linux", gprocess.ErrorProcessNotRunning, nil, OutcomeAlreadyGone, nil},
+		{"SIGTERM: process already finished", "linux", nil, os.ErrProcessDone, OutcomeAlreadyGone, nil},
+		{"SIGTERM: not permitted", "darwin", nil, syscall.EPERM, OutcomePermissionDenied, syscall.EPERM},
+		{"SIGTERM: unexpected error", "linux", nil, boom, OutcomeFailed, boom},
+		{"Windows: PID vanished", "windows", nil, syscall.Errno(87), OutcomeAlreadyGone, nil},
+		{"Windows: access denied", "windows", nil, os.ErrPermission, OutcomePermissionDenied, os.ErrPermission},
+		{"Windows: unexpected error", "windows", nil, boom, OutcomeFailed, boom},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stubKillSeams(t, tt.goos)
+			proc := &mockManagedProcess{terminateErr: tt.signalErr, killErr: tt.signalErr}
+			newManagedProcess = func(int32) (managedProcess, error) {
+				if tt.lookupErr != nil {
+					return nil, tt.lookupErr
+				}
+				return proc, nil
+			}
+
+			got := NewProcessService().Kill(context.Background(), owner(8383))
+
+			if got.Kind != tt.wantKind {
+				t.Fatalf("expected kind %d, got %+v", tt.wantKind, got)
+			}
+			if tt.wantErr != nil && !errors.Is(got.Err, tt.wantErr) {
+				t.Fatalf("expected outcome to carry %v, got %v", tt.wantErr, got.Err)
+			}
+			if got.Kind == OutcomeAlreadyGone && got.PIDReused {
+				t.Fatal("expected PID reuse flag unset")
+			}
+		})
+	}
+}
+
+func TestKillSIGKILLNotPermittedIsPermissionDenied(t *testing.T) {
+	stubKillSeams(t, "linux")
+	proc := &mockManagedProcess{killErr: syscall.EPERM, runningSeq: []bool{true}}
+	useManagedProcess(t, 9494, proc)
+
+	got := NewProcessService().Kill(context.Background(), owner(9494))
+
+	if got.Kind != OutcomePermissionDenied {
+		t.Fatalf("expected permission denied, got %+v", got)
+	}
+}
+
+func TestKillCancelledDuringGracePeriodFails(t *testing.T) {
+	stubKillSeams(t, "linux")
+	killGracePeriod = time.Hour
+	proc := &mockManagedProcess{runningSeq: []bool{true}}
+	useManagedProcess(t, 9595, proc)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	got := NewProcessService().Kill(ctx, owner(9595))
+
+	if got.Kind != OutcomeFailed || !errors.Is(got.Err, context.DeadlineExceeded) {
+		t.Fatalf("expected failed with the context error, got %+v", got)
+	}
+	if proc.killCalls != 0 {
+		t.Fatalf("expected no SIGKILL after cancellation, got %d", proc.killCalls)
+	}
+}
+
+func TestGetInfoNonExistentPIDIsGone(t *testing.T) {
+	_, err := NewProcessService().GetInfo(context.Background(), 99999999)
+	if err == nil {
+		t.Fatal("expected error for non-existent PID")
+	}
+	if Classify(err) != ClassGone || !errors.Is(err, ErrGone) {
+		t.Fatalf("expected the error to be classified as gone, got %v", err)
+	}
+}
+
+func TestKillProcessGoneAtFirstSignalIsAlreadyGone(t *testing.T) {
+	stubKillSeams(t, "linux")
+	proc := &mockManagedProcess{terminateErr: os.ErrProcessDone}
+	useManagedProcess(t, 2020, proc)
+
+	got := NewProcessService().Kill(context.Background(), owner(2020))
+
+	if got.Kind != OutcomeAlreadyGone || got.PIDReused {
+		t.Fatalf("expected already gone without PID reuse, got %+v", got)
+	}
+	if proc.killCalls != 0 {
+		t.Fatalf("expected no SIGKILL for a process that is already gone, got %d", proc.killCalls)
+	}
+}
+
+func owner(pid int32) listener.OwnerProcess {
+	return listener.OwnerProcess{PID: pid, StartTime: listener.StartTimeAt(1_700_000_000_000)}
+}
+
+// stubKillSeams sets the OS and shrinks the grace period for one test.
+func stubKillSeams(t *testing.T, goos string) {
+	t.Helper()
+	origNewManagedProcess := newManagedProcess
+	origGOOS := currentGOOS
+	origKillGracePeriod := killGracePeriod
+	origKillPollInterval := killPollInterval
+	t.Cleanup(func() {
+		newManagedProcess = origNewManagedProcess
+		currentGOOS = origGOOS
+		killGracePeriod = origKillGracePeriod
+		killPollInterval = origKillPollInterval
+	})
+	currentGOOS = goos
+	killGracePeriod = 5 * time.Millisecond
+	killPollInterval = 1 * time.Millisecond
+}
+
+// useManagedProcess makes proc the process behind pid; any other PID fails
+// the test.
+func useManagedProcess(t *testing.T, pid int32, proc managedProcess) {
+	t.Helper()
+	newManagedProcess = func(got int32) (managedProcess, error) {
+		if got != pid {
+			t.Errorf("unexpected pid %d", got)
+			return nil, fmt.Errorf("unexpected pid %d", got)
+		}
+		return proc, nil
 	}
 }

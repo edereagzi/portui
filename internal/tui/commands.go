@@ -22,8 +22,8 @@ type errMsg struct {
 }
 
 type killResultMsg struct {
-	entry listener.Listener
-	err   error
+	entry   listener.Listener
+	outcome process.Outcome
 }
 
 type processInfoLoadedMsg struct {
@@ -37,8 +37,7 @@ func killProcessCmd(svc process.Service, entry listener.Listener) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		err := svc.Kill(ctx, entry.PID)
-		return killResultMsg{entry: entry, err: err}
+		return killResultMsg{entry: entry, outcome: svc.Kill(ctx, entry.Owner())}
 	}
 }
 
