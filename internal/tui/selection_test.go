@@ -68,8 +68,8 @@ func TestKillTargetsTheRowUnderTheCursorWhenRowsSharePortAndPID(t *testing.T) {
 	if m.state != stateConfirmKill {
 		t.Fatalf("expected kill confirmation, got state %v", m.state)
 	}
-	if m.selectedEntry == nil || m.selectedEntry.ID() != entries[1].ID() {
-		t.Fatalf("expected kill to target %+v, got %+v", entries[1], m.selectedEntry)
+	if m.kill == nil || m.kill.target.ID() != entries[1].ID() {
+		t.Fatalf("expected kill to target %+v, got %+v", entries[1], m.kill)
 	}
 }
 
@@ -101,7 +101,7 @@ func TestCursorStaysOnTheSameRowWhenARowAboveAppears(t *testing.T) {
 	m = updated.(Model)
 
 	m, _ = press(t, m, keyRune('x'))
-	if m.selectedEntry == nil || m.selectedEntry.ID() != entries[1].ID() {
-		t.Fatalf("expected the cursor to follow %+v, got %+v", entries[1], m.selectedEntry)
+	if m.kill == nil || m.kill.target.ID() != entries[1].ID() {
+		t.Fatalf("expected the cursor to follow %+v, got %+v", entries[1], m.kill)
 	}
 }

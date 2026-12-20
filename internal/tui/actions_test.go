@@ -70,8 +70,8 @@ func TestKillKeyTransitionsToConfirmState(t *testing.T) {
 	if got.state != stateConfirmKill {
 		t.Fatalf("expected stateConfirmKill after x, got %v", got.state)
 	}
-	if got.selectedEntry == nil {
-		t.Fatal("expected selectedEntry to be set after x")
+	if got.kill == nil {
+		t.Fatal("expected the Kill Impact overlay to be open after x")
 	}
 }
 
@@ -82,7 +82,7 @@ func TestKillConfirmYExecutesKill(t *testing.T) {
 	updated, _ := m.Update(tea.KeyPressMsg{Text: "x"})
 	m = updated.(Model)
 
-	wantPID := m.selectedEntry.PID
+	wantPID := m.kill.target.PID
 
 	got, _ := confirmKillAndCollect(t, m)
 
@@ -113,8 +113,8 @@ func TestKillConfirmNCancels(t *testing.T) {
 	if len(svc.killedPIDs) != 0 {
 		t.Fatalf("expected Kill() NOT to be called, but got %v", svc.killedPIDs)
 	}
-	if got.selectedEntry != nil {
-		t.Fatal("expected selectedEntry to be nil after cancel")
+	if got.kill != nil {
+		t.Fatal("expected the overlay closed after cancel")
 	}
 }
 
@@ -134,8 +134,8 @@ func TestKillEscCancels(t *testing.T) {
 	if len(svc.killedPIDs) != 0 {
 		t.Fatalf("expected Kill() NOT to be called, but got %v", svc.killedPIDs)
 	}
-	if got.selectedEntry != nil {
-		t.Fatal("expected selectedEntry to be nil after Esc cancel")
+	if got.kill != nil {
+		t.Fatal("expected the overlay closed after Esc cancel")
 	}
 }
 
@@ -189,11 +189,11 @@ func TestKillUsesSelectedRowPID(t *testing.T) {
 	updated2, _ := m.Update(tea.KeyPressMsg{Text: "x"})
 	m = updated2.(Model)
 
-	if m.selectedEntry == nil {
-		t.Fatal("expected selectedEntry to be set")
+	if m.kill == nil {
+		t.Fatal("expected the Kill Impact overlay to be open")
 	}
-	if m.selectedEntry.PID != 7777 {
-		t.Fatalf("expected selectedEntry.PID=7777, got %d", m.selectedEntry.PID)
+	if m.kill.target.PID != 7777 {
+		t.Fatalf("expected the kill to target PID 7777, got %d", m.kill.target.PID)
 	}
 
 	confirmKillAndCollect(t, m)

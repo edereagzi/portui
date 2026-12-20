@@ -39,10 +39,8 @@ type Model struct {
 	err              error
 	filterText       string
 	filterInput      textinput.Model
-	selectedEntry    *listener.Listener
-	killImpact       []listener.ImpactListener
-	killUptime       string
-	killRunning      bool
+	selectedEntry    *listener.Listener // the detail screen's Listener
+	kill             *killOverlay       // the open Kill Impact overlay
 	detailInfo       *process.Info
 	statusMsg        string
 	statusIsErr      bool
@@ -235,7 +233,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // user decides. Once confirmed, every key is ignored until the kill's outcome
 // arrives, so a second y can't send a second kill.
 func (m Model) confirmKillKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if m.killRunning {
+	if m.kill.running {
 		return m, nil
 	}
 	switch {
@@ -243,11 +241,14 @@ func (m Model) confirmKillKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.exitConfirmKill()
 		return m, nil
 	case key.Matches(msg, Keys.Confirm):
-		entry := *m.selectedEntry
+		entry := m.kill.target
 		m.statusMsg = fmt.Sprintf("Killing %s (PID %d)…", entry.ProcessName, entry.PID)
 		m.statusIsErr = false
 		m.statusGeneration++
-		m.killRunning = true
+		// Copy before changing it: earlier Model values share the overlay.
+		running := *m.kill
+		running.running = true
+		m.kill = &running
 		return m, killProcessCmd(m.processService, entry)
 	}
 	return m, nil
@@ -340,12 +341,11 @@ func (m Model) startKill(entry listener.Listener) (tea.Model, tea.Cmd) {
 		msg, _ := formatKillOutcome(entry, outcome)
 		return m.showStatusError(msg)
 	}
-	// The overlay's contents come from the latest scan and stay frozen
-	// while it is open; the identity check covers anything that changes.
-	m.selectedEntry = &entry
-	m.killImpact = listener.KillImpact(m.entries, entry.Owner())
-	m.killUptime = formatUptime(entry.StartTime)
-	m.killRunning = false
+	m.kill = &killOverlay{
+		target: entry,
+		uptime: formatUptime(entry.StartTime),
+		impact: listener.KillImpact(m.entries, entry.Owner()),
+	}
 	m.state = stateConfirmKill
 	return m, nil
 }
@@ -372,9 +372,7 @@ func (m Model) showStatusError(msg string) (tea.Model, tea.Cmd) {
 // exitConfirmKill closes the Kill Impact overlay and returns to the table.
 func (m *Model) exitConfirmKill() {
 	m.selectedEntry = nil
-	m.killImpact = nil
-	m.killUptime = ""
-	m.killRunning = false
+	m.kill = nil
 	m.state = stateTable
 }
 
@@ -507,7 +505,7 @@ func (m Model) footerHints() string {
 	case stateSearch:
 		return "enter: apply filter  |  esc: clear & close  |  ctrl+c: quit"
 	case stateConfirmKill:
-		if m.killRunning {
+		if m.kill != nil && m.kill.running {
 			return "killing…  |  ctrl+c: quit"
 		}
 		return "y: confirm kill  |  n/esc: cancel"

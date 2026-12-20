@@ -15,13 +15,27 @@ const killImpactLimit = 10
 
 const mayStayOpen = "may stay open"
 
+// killOverlay is the Kill Impact overlay's state. Its contents come from the
+// latest scan when it opens and stay frozen while it is open; the identity
+// check covers anything that changes in the meantime.
+type killOverlay struct {
+	// target is the Listener whose Owner Process the overlay offers to kill.
+	target listener.Listener
+	// uptime is how long the Owner Process had been running at opening.
+	uptime string
+	// impact is the Owner Process's Kill Impact.
+	impact []listener.ImpactListener
+	// running is set once the kill is confirmed, until its outcome arrives.
+	running bool
+}
+
 // killOverlayOver draws the Kill Impact overlay centered over base, the
 // table screen.
 func (m Model) killOverlayOver(base string) string {
-	if m.selectedEntry == nil {
+	if m.kill == nil {
 		return base
 	}
-	box := killOverlayView(*m.selectedEntry, m.killUptime, m.killImpact, m.killRunning, m.width, m.height)
+	box := m.kill.view(m.width, m.height)
 	x := max(0, (lipgloss.Width(base)-lipgloss.Width(box))/2)
 	y := max(0, (lipgloss.Height(base)-lipgloss.Height(box))/2)
 	return lipgloss.NewCompositor(
@@ -30,12 +44,13 @@ func (m Model) killOverlayOver(base string) string {
 	).Render()
 }
 
-// killOverlayView renders the Kill Impact overlay: a header identifying the
+// view renders the Kill Impact overlay: a header identifying the
 // Owner Process, the Listeners it holds, and the prompt (or, once confirmed,
 // that the kill is running). With a known width and height the box fits
 // inside them; at small heights the list is cut sooner, still ending with
 // "+N more".
-func killOverlayView(entry listener.Listener, uptime string, impact []listener.ImpactListener, running bool, width, height int) string {
+func (o *killOverlay) view(width, height int) string {
+	entry := o.target
 	// Border (2) and horizontal padding (4), plus a column of margin each side.
 	innerWidth := 0
 	if width > 0 {
@@ -53,13 +68,13 @@ func killOverlayView(entry listener.Listener, uptime string, impact []listener.I
 		user = "unknown"
 	}
 	prompt := confirmKillPrompt
-	if running {
+	if o.running {
 		prompt = "Killing…"
 	}
 
 	header := []string{
 		ErrorStyle.Render(fit(fmt.Sprintf("Kill %s (PID %d)?", entry.ProcessName, entry.PID))),
-		MutedStyle.Render(fit(fmt.Sprintf("user %s · up %s", user, uptime))),
+		MutedStyle.Render(fit(fmt.Sprintf("user %s · up %s", user, o.uptime))),
 	}
 	footer := []string{"", fit(prompt)}
 
@@ -72,7 +87,7 @@ func killOverlayView(entry listener.Listener, uptime string, impact []listener.I
 
 	lines := append([]string{}, header...)
 	lines = append(lines, "", fit("Listeners held by this process:"))
-	lines = append(lines, impactLines(impact, maxRows, innerWidth)...)
+	lines = append(lines, impactLines(o.impact, maxRows, innerWidth)...)
 	lines = append(lines, footer...)
 
 	return ConfirmDialogStyle.Render(strings.Join(lines, "\n"))
