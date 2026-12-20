@@ -37,7 +37,7 @@ func killProcessCmd(svc process.Service, entry listener.Listener) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		return killResultMsg{entry: entry, outcome: svc.Kill(ctx, entry.Owner())}
+		return killResultMsg{entry: entry, outcome: svc.Kill(ctx, process.TargetOf(entry))}
 	}
 }
 

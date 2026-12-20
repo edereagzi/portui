@@ -15,8 +15,11 @@ import (
 )
 
 type mockProcessServiceKill struct {
+	// refusal is what CheckKill refuses with; the zero value refuses nothing.
+	refusal process.Outcome
 	// outcome is what Kill returns; the zero value means killed.
 	outcome      process.Outcome
+	checked      []process.Target
 	killedPIDs   []int32
 	killedOwners []listener.OwnerProcess
 }
@@ -25,9 +28,14 @@ func (m *mockProcessServiceKill) GetInfo(ctx context.Context, pid int32) (*proce
 	return &process.Info{PID: pid}, nil
 }
 
-func (m *mockProcessServiceKill) Kill(ctx context.Context, owner listener.OwnerProcess) process.Outcome {
-	m.killedPIDs = append(m.killedPIDs, owner.PID)
-	m.killedOwners = append(m.killedOwners, owner)
+func (m *mockProcessServiceKill) CheckKill(ctx context.Context, target process.Target) (process.Outcome, bool) {
+	m.checked = append(m.checked, target)
+	return m.refusal, m.refusal.Kind != 0
+}
+
+func (m *mockProcessServiceKill) Kill(ctx context.Context, target process.Target) process.Outcome {
+	m.killedPIDs = append(m.killedPIDs, target.Owner.PID)
+	m.killedOwners = append(m.killedOwners, target.Owner)
 	if m.outcome.Kind == 0 {
 		return process.Killed()
 	}
@@ -288,36 +296,75 @@ func TestConfirmImpactSnapshotStaysStableDuringRefresh(t *testing.T) {
 	}
 }
 
-func TestKillDoesNotOpenConfirmForWindowsSystemPID(t *testing.T) {
-	origGOOS := currentTuiGOOS
-	t.Cleanup(func() { currentTuiGOOS = origGOOS })
-	currentTuiGOOS = "windows"
+func TestKillKeyOnProtectedRowShowsReasonWithoutConfirmation(t *testing.T) {
+	origGOOS := currentErrorsGOOS
+	currentErrorsGOOS = "linux"
+	t.Cleanup(func() { currentErrorsGOOS = origGOOS })
 
+	tests := []struct {
+		name    string
+		refusal process.Outcome
+		want    string
+	}{
+		{"ancestor", process.Refused(process.RefusedAncestor), "✗ Refused to kill node (PID 1234): ancestor of portui."},
+		{"Docker Desktop", process.Refused(process.RefusedDockerDesktop), "✗ Refused to kill node (PID 1234): stops Docker Desktop and every container."},
+		{"Docker port forwarder", process.Refused(process.RefusedDockerForwarder), "✗ Refused to kill node (PID 1234): the container keeps running but this port stops forwarding."},
+		{"rootless Docker", process.Refused(process.RefusedRootlessDocker), "✗ Refused to kill node (PID 1234): stops rootless Docker and every container."},
+		{"system process", process.Refused(process.RefusedSystemProcess), "✗ Refused to kill node (PID 1234): system process."},
+		{"identity unverifiable", process.Refused(process.RefusedIdentityUnverifiable), "✗ Refused to kill node (PID 1234): identity unverifiable."},
+		{"start time unreadable without permission", process.PermissionDenied(process.ErrPermissionDenied), "✗ Permission denied killing node (PID 1234). Try running with sudo."},
+	}
+	for _, tt := range tests {
+		for _, from := range []string{"table", "detail"} {
+			t.Run(tt.name+" from "+from, func(t *testing.T) {
+				svc := &mockProcessServiceKill{refusal: tt.refusal}
+				m := New(mockScanner{}, svc)
+				updated, _ := m.Update(portsLoadedMsg{entries: oneNodeListener()})
+				wantState := stateTable
+				if from == "detail" {
+					updated, _ = updated.(Model).Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+					wantState = stateDetail
+				}
+
+				updated, cmd := updated.(Model).Update(tea.KeyPressMsg{Text: "x"})
+				got := updated.(Model)
+
+				if got.statusMsg != tt.want || !got.statusIsErr {
+					t.Fatalf("status = %q (error %v), want %q as an error", got.statusMsg, got.statusIsErr, tt.want)
+				}
+				if got.state != wantState {
+					t.Fatalf("expected no confirmation, got state %v", got.state)
+				}
+				if strings.Contains(viewOf(got), "[y]es") {
+					t.Fatal("expected no confirmation in the view")
+				}
+				if cmd == nil {
+					t.Fatal("expected a command that clears the status")
+				}
+				wantTarget := process.Target{Owner: oneNodeListener()[0].Owner(), Name: "node"}
+				if len(svc.checked) != 1 || svc.checked[0] != wantTarget {
+					t.Fatalf("expected CheckKill(%+v), got %+v", wantTarget, svc.checked)
+				}
+				if len(svc.killedPIDs) != 0 {
+					t.Fatalf("expected no kill, got %v", svc.killedPIDs)
+				}
+			})
+		}
+	}
+}
+
+func TestKillKeyOnRowWithoutOwnerProcessStaysUnavailable(t *testing.T) {
 	svc := &mockProcessServiceKill{}
-	entries := []listener.Listener{
-		{Port: 80, Protocol: "tcp", PID: 4, ProcessName: "System", User: "NT AUTHORITY\\SYSTEM", BindAddress: "0.0.0.0"},
-	}
 	m := New(mockScanner{}, svc)
-	updated, _ := m.Update(portsLoadedMsg{entries: entries})
-	m = updated.(Model)
+	updated, _ := m.Update(portsLoadedMsg{entries: []listener.Listener{
+		{Port: 22, Protocol: "tcp", PID: 0, BindAddress: "0.0.0.0"},
+	}})
 
-	updated2, cmd := m.Update(tea.KeyPressMsg{Text: "x"})
-	got := updated2.(Model)
+	updated, _ = updated.(Model).Update(tea.KeyPressMsg{Text: "x"})
+	got := updated.(Model)
 
-	if cmd == nil {
-		t.Fatal("expected status clear cmd for blocked kill")
-	}
-	if got.state != stateTable {
-		t.Fatalf("expected to remain in table state, got %v", got.state)
-	}
-	if got.selectedEntry != nil {
-		t.Fatal("expected selected entry to remain nil when kill is blocked")
-	}
-	if !got.statusIsErr {
-		t.Fatal("expected blocked kill to set error status")
-	}
-	if !strings.Contains(got.statusMsg, "Kill not available") {
-		t.Fatalf("expected blocked kill message, got %q", got.statusMsg)
+	if got.state != stateTable || !strings.Contains(got.statusMsg, "Kill not available") {
+		t.Fatalf("expected kill unavailable in the table, got state %v status %q", got.state, got.statusMsg)
 	}
 }
 
@@ -355,7 +402,7 @@ func TestKillOutcomeMessages(t *testing.T) {
 		{"already gone", process.AlreadyGone(false), "node (PID 1234) was already gone; nothing was killed", false},
 		{"PID reused", process.AlreadyGone(true), "✗ PID 1234 now belongs to another process; nothing was killed", true},
 		{"permission denied", process.PermissionDenied(syscall.EPERM), "✗ Permission denied killing node (PID 1234). Try running with sudo.", true},
-		{"refused", process.Refused(process.RefusedSystemProcess), "✗ Refused to kill node (PID 1234): it is the Windows system process.", true},
+		{"refused", process.Refused(process.RefusedSystemProcess), "✗ Refused to kill node (PID 1234): system process.", true},
 		{"failed", process.Failed(errors.New("boom")), "✗ Kill failed for node (PID 1234): boom. Try again with r then x.", true},
 	}
 
@@ -392,6 +439,9 @@ func TestKillPassesOwnerProcessIdentity(t *testing.T) {
 	_, svc := killWithOutcome(t, process.Killed())
 
 	want := listener.OwnerProcess{PID: 1234, StartTime: listener.StartTimeAt(1_700_000_000_000)}
+	if len(svc.checked) != 1 || svc.checked[0].Name != "node" {
+		t.Fatalf("expected the kill checked with the scanned name, got %+v", svc.checked)
+	}
 	if len(svc.killedOwners) != 1 || svc.killedOwners[0] != want {
 		t.Fatalf("expected Kill(%+v), got %+v", want, svc.killedOwners)
 	}

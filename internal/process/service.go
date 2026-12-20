@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"sync"
 	"time"
 
 	gprocess "github.com/shirou/gopsutil/v4/process"
@@ -42,14 +43,20 @@ type Info struct {
 // ErrPermissionDenied).
 type Service interface {
 	GetInfo(ctx context.Context, pid int32) (*Info, error)
-	// Kill stops the Owner Process and returns exactly one outcome.
-	Kill(ctx context.Context, owner listener.OwnerProcess) Outcome
+	// CheckKill reports whether Kill would end without sending a signal
+	// because the target is a Protected Process or its identity can't be
+	// verified. When refused is true, outcome is what Kill would return.
+	CheckKill(ctx context.Context, target Target) (outcome Outcome, refused bool)
+	// Kill stops the target's Owner Process and returns exactly one outcome.
+	// It runs CheckKill first.
+	Kill(ctx context.Context, target Target) Outcome
 }
 
 // managedProcess is a handle on one PID. Like the library's, a handle reads
 // the start time once and keeps it, so every identity check opens a new one.
 type managedProcess interface {
 	CreateTimeWithContext(ctx context.Context) (int64, error)
+	PpidWithContext(ctx context.Context) (int32, error)
 	TerminateWithContext(ctx context.Context) error
 	KillWithContext(ctx context.Context) error
 }
@@ -60,7 +67,10 @@ var newManagedProcess = func(pid int32) (managedProcess, error) {
 	return gprocess.NewProcess(pid)
 }
 
-type GopsutilProcessService struct{}
+type GopsutilProcessService struct {
+	ancestorsOnce sync.Once
+	ancestors     ancestry
+}
 
 func NewProcessService() *GopsutilProcessService {
 	return &GopsutilProcessService{}
@@ -100,25 +110,20 @@ func (s *GopsutilProcessService) GetInfo(ctx context.Context, pid int32) (*Info,
 	return info, nil
 }
 
-// Kill stops the Owner Process and reports how that ended. On Unix it sends
-// SIGTERM, waits up to the grace period for the process to exit, then sends
-// SIGKILL; on Windows it terminates the process at once.
+// Kill stops the Owner Process and reports how that ended. It refuses, with no
+// override, whatever CheckKill refuses. On Unix it sends SIGTERM, waits up to
+// the grace period for the process to exit, then sends SIGKILL; on Windows it
+// terminates the process at once.
 //
 // Before every signal, and on every poll during the grace period, Kill checks
 // that the PID still has the recorded start time, read fresh from the OS. A
 // PID that is gone or belongs to another process is never signaled. An Owner
 // Process with an unknown start time is not signaled at all.
-func (s *GopsutilProcessService) Kill(ctx context.Context, owner listener.OwnerProcess) Outcome {
-	pid := owner.PID
-	if pid <= 0 {
-		return Failed(fmt.Errorf("invalid PID %d", pid))
+func (s *GopsutilProcessService) Kill(ctx context.Context, target Target) Outcome {
+	if outcome, refused := s.CheckKill(ctx, target); refused {
+		return outcome
 	}
-	if currentGOOS == "windows" && pid == 4 {
-		return Refused(RefusedSystemProcess)
-	}
-	if !owner.StartTime.Known() {
-		return unverifiable(owner)
-	}
+	owner := target.Owner
 
 	p, err := openOwner(ctx, owner)
 	if err != nil {

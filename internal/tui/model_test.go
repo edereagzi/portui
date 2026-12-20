@@ -31,7 +31,11 @@ func (mockProcessService) GetInfo(ctx context.Context, pid int32) (*process.Info
 	return &process.Info{PID: pid}, nil
 }
 
-func (mockProcessService) Kill(ctx context.Context, owner listener.OwnerProcess) process.Outcome {
+func (mockProcessService) CheckKill(ctx context.Context, target process.Target) (process.Outcome, bool) {
+	return process.Outcome{}, false
+}
+
+func (mockProcessService) Kill(ctx context.Context, target process.Target) process.Outcome {
 	return process.Killed()
 }
 
@@ -41,7 +45,11 @@ func (mockProcessServiceInfoErr) GetInfo(ctx context.Context, pid int32) (*proce
 	return nil, fmt.Errorf("read process %d: %w", pid, process.ErrPermissionDenied)
 }
 
-func (mockProcessServiceInfoErr) Kill(ctx context.Context, owner listener.OwnerProcess) process.Outcome {
+func (mockProcessServiceInfoErr) CheckKill(ctx context.Context, target process.Target) (process.Outcome, bool) {
+	return process.Outcome{}, false
+}
+
+func (mockProcessServiceInfoErr) Kill(ctx context.Context, target process.Target) process.Outcome {
 	return process.Killed()
 }
 
