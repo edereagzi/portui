@@ -245,10 +245,8 @@ func TestKillKeyOnProtectedRowShowsReasonWithoutConfirmation(t *testing.T) {
 				svc := &mockProcessServiceKill{refusal: tt.refusal}
 				m := New(mockScanner{}, svc)
 				updated, _ := m.Update(portsLoadedMsg{entries: oneNodeListener()})
-				wantState := stateTable
 				if from == "detail" {
 					updated, _ = updated.(Model).Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-					wantState = stateDetail
 				}
 
 				updated, cmd := updated.(Model).Update(tea.KeyPressMsg{Text: "x"})
@@ -257,11 +255,17 @@ func TestKillKeyOnProtectedRowShowsReasonWithoutConfirmation(t *testing.T) {
 				if got.statusMsg != tt.want || !got.statusIsErr {
 					t.Fatalf("status = %q (error %v), want %q as an error", got.statusMsg, got.statusIsErr, tt.want)
 				}
-				if got.state != wantState {
-					t.Fatalf("expected no confirmation, got state %v", got.state)
+				// A refusal from the detail screen returns to the table,
+				// whose status line shows it.
+				if got.state != stateTable {
+					t.Fatalf("expected the table with no confirmation, got state %v", got.state)
 				}
-				if strings.Contains(viewOf(got), "[y]es") {
+				view := viewOf(got)
+				if strings.Contains(view, "[y]es") {
 					t.Fatal("expected no confirmation in the view")
+				}
+				if !strings.Contains(view, tt.want) {
+					t.Fatalf("expected the refusal in the view, got:\n%s", view)
 				}
 				if cmd == nil {
 					t.Fatal("expected a command that clears the status")

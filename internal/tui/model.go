@@ -273,8 +273,7 @@ func (m Model) searchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) detailKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key.Matches(msg, Keys.Back) || key.Matches(msg, Keys.Enter) {
-		m.state = stateTable
-		m.detailInfo = nil
+		m.leaveDetail()
 		return m, nil
 	}
 	if key.Matches(msg, Keys.Kill) && m.selectedEntry != nil {
@@ -330,7 +329,7 @@ func (m Model) tableKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // startKill opens the Kill Impact overlay for entry's Owner Process, unless
 // the row has no known Owner Process or the process layer refuses the kill
 // up front (a Protected Process, or an identity it can't verify). A refusal
-// shows in the status line and leaves the screen as it was.
+// shows in the table's status line.
 func (m Model) startKill(entry listener.Listener) (tea.Model, tea.Cmd) {
 	if entry.PID <= 0 {
 		return m.showStatusError("✗ Kill not available for this entry on current OS")
@@ -354,8 +353,19 @@ func (m Model) startKill(entry listener.Listener) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// leaveDetail closes the process detail screen and returns to the table.
+func (m *Model) leaveDetail() {
+	m.state = stateTable
+	m.detailInfo = nil
+}
+
 // showStatusError shows msg as an error in the status line until it clears.
+// The detail screen has no status line, so from there it returns to the
+// table first.
 func (m Model) showStatusError(msg string) (tea.Model, tea.Cmd) {
+	if m.state == stateDetail {
+		m.leaveDetail()
+	}
 	m.statusMsg = msg
 	m.statusIsErr = true
 	m.statusGeneration++
