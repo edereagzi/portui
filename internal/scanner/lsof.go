@@ -7,11 +7,10 @@ import (
 	"os/exec"
 
 	"github.com/edereagzi/portui/internal/listener"
-	"github.com/edereagzi/portui/internal/types"
 )
 
 func init() {
-	newLsofScanner = func() types.PortScanner {
+	newLsofScanner = func() Scanner {
 		return &LsofScanner{}
 	}
 }

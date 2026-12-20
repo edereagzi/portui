@@ -11,7 +11,8 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/edereagzi/portui/internal/listener"
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/process"
+	"github.com/edereagzi/portui/internal/scanner"
 )
 
 type appState int
@@ -25,8 +26,8 @@ const (
 )
 
 type Model struct {
-	scanner            types.PortScanner
-	processService     types.ProcessService
+	scanner            scanner.Scanner
+	processService     process.Service
 	entries            []listener.Listener
 	filtered           []listener.Listener
 	table              table.Model
@@ -38,7 +39,7 @@ type Model struct {
 	filterInput        textinput.Model
 	selectedEntry      *listener.Listener
 	confirmImpactPorts []uint16
-	detailInfo         *types.ProcessInfo
+	detailInfo         *process.Info
 	statusMsg          string
 	statusIsErr        bool
 	showHelp           bool
@@ -49,7 +50,7 @@ type Model struct {
 	statusGeneration   int64
 }
 
-func New(scanner types.PortScanner, processService types.ProcessService) Model {
+func New(scanner scanner.Scanner, processService process.Service) Model {
 	ti := textinput.New()
 	ti.Placeholder = "Filter..."
 

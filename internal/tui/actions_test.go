@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/edereagzi/portui/internal/listener"
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/process"
 )
 
 type mockProcessServiceKill struct {
@@ -17,8 +17,8 @@ type mockProcessServiceKill struct {
 	killedPIDs []int32
 }
 
-func (m *mockProcessServiceKill) GetInfo(ctx context.Context, pid int32) (*types.ProcessInfo, error) {
-	return &types.ProcessInfo{PID: pid}, nil
+func (m *mockProcessServiceKill) GetInfo(ctx context.Context, pid int32) (*process.Info, error) {
+	return &process.Info{PID: pid}, nil
 }
 
 func (m *mockProcessServiceKill) Kill(ctx context.Context, pid int32) error {

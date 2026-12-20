@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/edereagzi/portui/internal/listener"
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/process"
 )
 
 func TestHelpOverlayTogglesWithQuestionMark(t *testing.T) {
@@ -165,7 +165,7 @@ func TestDetailViewShowsProcessInfo(t *testing.T) {
 	m.state = stateDetail
 	m.width = 80
 	m.height = 30
-	m.detailInfo = &types.ProcessInfo{
+	m.detailInfo = &process.Info{
 		PID:     4321,
 		Name:    "postgres",
 		Cmdline: "/usr/bin/postgres",

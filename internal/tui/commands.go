@@ -7,7 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/edereagzi/portui/internal/listener"
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/process"
+	"github.com/edereagzi/portui/internal/scanner"
 )
 
 const scanTimeout = 10 * time.Second
@@ -28,11 +29,11 @@ type killResultMsg struct {
 type processInfoLoadedMsg struct {
 	reqID int64
 	pid   int32
-	info  *types.ProcessInfo
+	info  *process.Info
 	err   error
 }
 
-func killProcessCmd(svc types.ProcessService, entry listener.Listener) tea.Cmd {
+func killProcessCmd(svc process.Service, entry listener.Listener) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -41,7 +42,7 @@ func killProcessCmd(svc types.ProcessService, entry listener.Listener) tea.Cmd {
 	}
 }
 
-func loadProcessInfoCmd(svc types.ProcessService, reqID int64, pid int32) tea.Cmd {
+func loadProcessInfoCmd(svc process.Service, reqID int64, pid int32) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -50,7 +51,7 @@ func loadProcessInfoCmd(svc types.ProcessService, reqID int64, pid int32) tea.Cm
 	}
 }
 
-func scanPortsCmd(scanner types.PortScanner) tea.Cmd {
+func scanPortsCmd(scanner scanner.Scanner) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), scanTimeout)
 		defer cancel()

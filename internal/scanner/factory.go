@@ -6,22 +6,26 @@ import (
 	"sync"
 
 	"github.com/edereagzi/portui/internal/listener"
-	"github.com/edereagzi/portui/internal/types"
 )
+
+// Scanner scans the system for Listeners.
+type Scanner interface {
+	Scan(ctx context.Context) ([]listener.Listener, error)
+}
 
 // goos is the OS NewScanner builds for; tests swap it.
 var goos = runtime.GOOS
 
-var newGopsutilScanner = func() types.PortScanner {
+var newGopsutilScanner = func() Scanner {
 	return &GopsutilScanner{}
 }
 
-var newLsofScanner = func() types.PortScanner {
+var newLsofScanner = func() Scanner {
 	return nil
 }
 
 // NewScanner returns the scanner for the current OS. It does no I/O.
-func NewScanner() types.PortScanner {
+func NewScanner() Scanner {
 	primary := newGopsutilScanner()
 	if goos != "darwin" {
 		return primary
@@ -38,8 +42,8 @@ func NewScanner() types.PortScanner {
 // when the result is unusable; a fallback that works becomes preferred.
 type adaptiveScanner struct {
 	mu        sync.Mutex
-	preferred types.PortScanner
-	fallback  types.PortScanner
+	preferred Scanner
+	fallback  Scanner
 }
 
 func (s *adaptiveScanner) Scan(ctx context.Context) ([]listener.Listener, error) {

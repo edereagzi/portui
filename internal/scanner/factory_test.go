@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/edereagzi/portui/internal/listener"
-	"github.com/edereagzi/portui/internal/types"
 )
 
 // stubScanner returns a fixed result and counts how often it was asked to scan.
@@ -32,8 +31,8 @@ func useStrategies(t *testing.T, os string, primary, lsof *stubScanner) {
 		goos, newGopsutilScanner, newLsofScanner = origGOOS, origPrimary, origLsof
 	})
 	goos = os
-	newGopsutilScanner = func() types.PortScanner { return primary }
-	newLsofScanner = func() types.PortScanner { return lsof }
+	newGopsutilScanner = func() Scanner { return primary }
+	newLsofScanner = func() Scanner { return lsof }
 }
 
 func TestNewScannerDoesNotScan(t *testing.T) {
