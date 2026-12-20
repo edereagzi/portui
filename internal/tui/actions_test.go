@@ -282,18 +282,61 @@ func TestKillKeyOnProtectedRowShowsReasonWithoutConfirmation(t *testing.T) {
 	}
 }
 
-func TestKillKeyOnRowWithoutOwnerProcessStaysUnavailable(t *testing.T) {
-	svc := &mockProcessServiceKill{}
-	m := New(mockScanner{}, svc)
+func TestKillKeyOnRowWithoutOwnerProcessExplainsWhy(t *testing.T) {
+	for _, tc := range []struct{ goos, hint string }{
+		{"linux", "sudo"},
+		{"darwin", "sudo"},
+		{"windows", "Administrator"},
+	} {
+		t.Run(tc.goos, func(t *testing.T) {
+			origGOOS := currentErrorsGOOS
+			currentErrorsGOOS = tc.goos
+			t.Cleanup(func() { currentErrorsGOOS = origGOOS })
+
+			svc := &mockProcessServiceKill{}
+			m := New(mockScanner{}, svc)
+			updated, _ := m.Update(portsLoadedMsg{entries: []listener.Listener{
+				{Port: 22, Protocol: "tcp", PID: 0, BindAddress: "0.0.0.0"},
+			}})
+
+			updated, _ = updated.(Model).Update(tea.KeyPressMsg{Text: "x"})
+			got := updated.(Model)
+
+			if got.state != stateTable {
+				t.Fatalf("expected to stay in the table, got state %v", got.state)
+			}
+			for _, want := range []string{"owner hidden", "another user", tc.hint} {
+				if !strings.Contains(got.statusMsg, want) {
+					t.Fatalf("status %q should contain %q", got.statusMsg, want)
+				}
+			}
+			if got.kill != nil || len(svc.checked) > 0 {
+				t.Fatal("a row without an Owner Process should open no overlay and check no kill")
+			}
+		})
+	}
+}
+
+func TestEnterOnRowWithoutOwnerProcessExplainsWhy(t *testing.T) {
+	origGOOS := currentErrorsGOOS
+	currentErrorsGOOS = "linux"
+	t.Cleanup(func() { currentErrorsGOOS = origGOOS })
+
+	m := New(mockScanner{}, &mockProcessServiceKill{})
 	updated, _ := m.Update(portsLoadedMsg{entries: []listener.Listener{
 		{Port: 22, Protocol: "tcp", PID: 0, BindAddress: "0.0.0.0"},
 	}})
 
-	updated, _ = updated.(Model).Update(tea.KeyPressMsg{Text: "x"})
+	updated, _ = updated.(Model).Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	got := updated.(Model)
 
-	if got.state != stateTable || !strings.Contains(got.statusMsg, "Kill not available") {
-		t.Fatalf("expected kill unavailable in the table, got state %v status %q", got.state, got.statusMsg)
+	if got.state != stateTable {
+		t.Fatalf("expected to stay in the table, got state %v", got.state)
+	}
+	for _, want := range []string{"owner hidden", "another user", "sudo"} {
+		if !strings.Contains(got.statusMsg, want) {
+			t.Fatalf("status %q should contain %q", got.statusMsg, want)
+		}
 	}
 }
 

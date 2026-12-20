@@ -97,7 +97,16 @@ func formatDetailsUnavailable(entry *listener.Listener) string {
 		return "✗ Process details are not available for this entry."
 	case process.IsSystemProcess(currentErrorsGOOS, entry.PID):
 		return fmt.Sprintf("✗ Process details unavailable on Windows for PID %d listener.", entry.PID)
+	case entry.PID <= 0:
+		return formatUnknownOwner("No details")
 	default:
 		return fmt.Sprintf("✗ Process details unavailable for PID %d.", entry.PID)
 	}
+}
+
+// formatUnknownOwner explains a row with no known Owner Process: portui
+// couldn't map the socket to a process, which almost always means the
+// process belongs to another user and portui lacks the rights to see it.
+func formatUnknownOwner(action string) string {
+	return fmt.Sprintf("✗ %s: owner hidden (another user?). %s", action, elevatedPrivilegesHint())
 }
