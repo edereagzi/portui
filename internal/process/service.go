@@ -2,6 +2,7 @@ package process
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime"
 	"time"
@@ -10,6 +11,16 @@ import (
 
 	"github.com/edereagzi/portui/internal/listener"
 )
+
+func init() {
+	// On Linux the library derives start times from the boot time, which
+	// inside containers it recomputes from uptime on every call, so it
+	// drifts. Reading it once per run keeps start times of the same process
+	// equal across reads: the start time a scan records and the ones a kill
+	// reads before each signal. Anything that reads start times (the
+	// scanners too) imports this package, so this runs before any read.
+	gprocess.EnableBootTimeCache(true)
+}
 
 var killGracePeriod = 3 * time.Second
 var killPollInterval = 200 * time.Millisecond
@@ -35,12 +46,16 @@ type Service interface {
 	Kill(ctx context.Context, owner listener.OwnerProcess) Outcome
 }
 
+// managedProcess is a handle on one PID. Like the library's, a handle reads
+// the start time once and keeps it, so every identity check opens a new one.
 type managedProcess interface {
+	CreateTimeWithContext(ctx context.Context) (int64, error)
 	TerminateWithContext(ctx context.Context) error
 	KillWithContext(ctx context.Context) error
-	IsRunningWithContext(ctx context.Context) (bool, error)
 }
 
+// newManagedProcess opens a new handle on pid. It fails with an error that
+// Classify reports as ClassGone when nothing runs under pid.
 var newManagedProcess = func(pid int32) (managedProcess, error) {
 	return gprocess.NewProcess(pid)
 }
@@ -88,6 +103,11 @@ func (s *GopsutilProcessService) GetInfo(ctx context.Context, pid int32) (*Info,
 // Kill stops the Owner Process and reports how that ended. On Unix it sends
 // SIGTERM, waits up to the grace period for the process to exit, then sends
 // SIGKILL; on Windows it terminates the process at once.
+//
+// Before every signal, and on every poll during the grace period, Kill checks
+// that the PID still has the recorded start time, read fresh from the OS. A
+// PID that is gone or belongs to another process is never signaled. An Owner
+// Process with an unknown start time is not signaled at all.
 func (s *GopsutilProcessService) Kill(ctx context.Context, owner listener.OwnerProcess) Outcome {
 	pid := owner.PID
 	if pid <= 0 {
@@ -96,21 +116,24 @@ func (s *GopsutilProcessService) Kill(ctx context.Context, owner listener.OwnerP
 	if currentGOOS == "windows" && pid == 4 {
 		return Refused(RefusedSystemProcess)
 	}
+	if !owner.StartTime.Known() {
+		return unverifiable(owner)
+	}
 
-	p, err := newManagedProcess(pid)
+	p, err := openOwner(ctx, owner)
 	if err != nil {
-		return firstSignalFailure(err)
+		return beforeFirstSignal(err)
 	}
 
 	if currentGOOS == "windows" {
 		if err := p.KillWithContext(ctx); err != nil {
-			return firstSignalFailure(err)
+			return beforeFirstSignal(err)
 		}
 		return Killed()
 	}
 
 	if err := p.TerminateWithContext(ctx); err != nil {
-		return firstSignalFailure(err)
+		return beforeFirstSignal(err)
 	}
 
 	deadline := time.After(killGracePeriod)
@@ -122,31 +145,64 @@ func (s *GopsutilProcessService) Kill(ctx context.Context, owner listener.OwnerP
 		case <-ctx.Done():
 			return Failed(ctx.Err())
 		case <-deadline:
-			running, err := p.IsRunningWithContext(ctx)
+			p, err := openOwner(ctx, owner)
 			if err != nil {
-				return afterTerminateFailure(err)
+				return afterTerminate(err)
 			}
-			if running {
-				if err := p.KillWithContext(ctx); err != nil {
-					return afterTerminateFailure(err)
-				}
+			if err := p.KillWithContext(ctx); err != nil {
+				return afterTerminate(err)
 			}
 			return Killed()
 		case <-ticker.C:
-			running, err := p.IsRunningWithContext(ctx)
-			if err != nil {
-				return afterTerminateFailure(err)
-			}
-			if !running {
-				return Killed()
+			if _, err := openOwner(ctx, owner); err != nil {
+				return afterTerminate(err)
 			}
 		}
 	}
 }
 
-// firstSignalFailure turns an error met before the process was signaled into
-// an outcome: a process gone by then was already gone.
-func firstSignalFailure(err error) Outcome {
+// errPIDReused means the PID now belongs to a process other than the Owner
+// Process.
+var errPIDReused = errors.New("PID belongs to another process")
+
+// openOwner opens a new handle on the Owner Process's PID and checks that the
+// PID still has the recorded start time. It never reuses an earlier handle:
+// the library caches the start time on the handle, so an old handle would
+// never notice the PID changing hands. It fails with errPIDReused when the
+// start time differs, and with an error Classify reports as ClassGone when
+// the PID is gone.
+func openOwner(ctx context.Context, owner listener.OwnerProcess) (managedProcess, error) {
+	p, err := newManagedProcess(owner.PID)
+	if err != nil {
+		return nil, err
+	}
+	started, err := p.CreateTimeWithContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if started != owner.StartTime.UnixMilli() {
+		return nil, errPIDReused
+	}
+	return p, nil
+}
+
+// unverifiable is the outcome of a kill whose recorded start time is
+// unknown: without it portui can't tell the Owner Process from a stranger
+// that reused its PID, so it sends no signal.
+func unverifiable(owner listener.OwnerProcess) Outcome {
+	if owner.StartTime.Reason() == listener.UnknownPermissionDenied {
+		return PermissionDenied(fmt.Errorf("read start time of PID %d: %w", owner.PID, ErrPermissionDenied))
+	}
+	return Refused(RefusedIdentityUnverifiable)
+}
+
+// beforeFirstSignal turns an error met before the process was signaled into
+// an outcome: a process gone by then was already gone, and nothing was sent
+// to a PID that changed hands.
+func beforeFirstSignal(err error) Outcome {
+	if errors.Is(err, errPIDReused) {
+		return AlreadyGone(true)
+	}
 	switch Classify(err) {
 	case ClassGone:
 		return AlreadyGone(false)
@@ -157,9 +213,12 @@ func firstSignalFailure(err error) Outcome {
 	}
 }
 
-// afterTerminateFailure turns an error met after SIGTERM succeeded into an
-// outcome: a process gone by then was killed.
-func afterTerminateFailure(err error) Outcome {
+// afterTerminate turns an error met after SIGTERM succeeded into an outcome:
+// a process gone by then, or whose PID changed hands, was killed.
+func afterTerminate(err error) Outcome {
+	if errors.Is(err, errPIDReused) {
+		return Killed()
+	}
 	switch Classify(err) {
 	case ClassGone:
 		return Killed()
