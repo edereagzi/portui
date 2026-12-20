@@ -28,6 +28,12 @@ func TargetOf(l listener.Listener) Target {
 // windowsSystemPID is the Windows system process.
 const windowsSystemPID = 4
 
+// IsSystemProcess reports whether pid is the Windows system process on goos.
+// portui neither kills it nor shows its details.
+func IsSystemProcess(goos string, pid int32) bool {
+	return goos == "windows" && pid == windowsSystemPID
+}
+
 // initPID is the Unix init process (launchd, systemd), the root of every
 // process's ancestor chain. The kernel never hands its PID to another
 // process, so the PID alone identifies it.
@@ -49,7 +55,7 @@ func (s *GopsutilProcessService) CheckKill(ctx context.Context, target Target) (
 	switch {
 	case owner.PID <= 0:
 		return Failed(fmt.Errorf("invalid PID %d", owner.PID)), true
-	case currentGOOS == "windows" && owner.PID == windowsSystemPID:
+	case IsSystemProcess(currentGOOS, owner.PID):
 		return Refused(RefusedSystemProcess), true
 	case currentGOOS != "windows" && owner.PID == initPID:
 		return Refused(RefusedAncestor), true

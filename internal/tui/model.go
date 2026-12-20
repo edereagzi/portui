@@ -289,8 +289,8 @@ func (m Model) tableKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if entry == nil {
 			return m, nil
 		}
-		if isUnkillableEntry(entry) {
-			m.statusMsg = formatUnkillableEntryInfo(entry)
+		if detailsUnavailable(entry) {
+			m.statusMsg = formatDetailsUnavailable(entry)
 			m.statusIsErr = true
 			m.statusGeneration++
 			return m, statusClearCmd(m.statusGeneration)

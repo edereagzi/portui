@@ -206,14 +206,9 @@ func TestModelGetInfoErrorShowsActionableHint(t *testing.T) {
 }
 
 func TestModelDetailGuardForWindowsSystemPIDShowsActionableMessage(t *testing.T) {
-	origTuiGOOS := currentTuiGOOS
-	origErrGOOS := currentErrorsGOOS
-	currentTuiGOOS = "windows"
+	origGOOS := currentErrorsGOOS
 	currentErrorsGOOS = "windows"
-	t.Cleanup(func() {
-		currentTuiGOOS = origTuiGOOS
-		currentErrorsGOOS = origErrGOOS
-	})
+	t.Cleanup(func() { currentErrorsGOOS = origGOOS })
 
 	entries := []listener.Listener{{
 		Port:        5357,

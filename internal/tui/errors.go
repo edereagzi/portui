@@ -84,15 +84,20 @@ func formatProcessInfoFailure(entry *listener.Listener, err error) string {
 	}
 }
 
-func formatUnkillableEntryInfo(entry *listener.Listener) string {
-	if entry == nil {
+// detailsUnavailable reports whether entry's row has no process details to
+// show: it has no known Owner Process, or it is the Windows system process.
+func detailsUnavailable(entry *listener.Listener) bool {
+	return entry == nil || entry.PID <= 0 || process.IsSystemProcess(currentErrorsGOOS, entry.PID)
+}
+
+// formatDetailsUnavailable says why entry's row has no process details.
+func formatDetailsUnavailable(entry *listener.Listener) string {
+	switch {
+	case entry == nil:
 		return "✗ Process details are not available for this entry."
-	}
-	if currentErrorsGOOS == "windows" && (entry.PID == 0 || entry.PID == 4) {
+	case process.IsSystemProcess(currentErrorsGOOS, entry.PID):
 		return fmt.Sprintf("✗ Process details unavailable on Windows for PID %d listener.", entry.PID)
-	}
-	if entry.PID <= 0 {
+	default:
 		return fmt.Sprintf("✗ Process details unavailable for PID %d.", entry.PID)
 	}
-	return "✗ Process details are not available for this entry."
 }
