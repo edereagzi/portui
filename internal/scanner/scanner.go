@@ -2,17 +2,19 @@ package scanner
 
 import (
 	"context"
-	"strconv"
+	"syscall"
 
 	gnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
 )
 
 type processInfo interface {
 	Name() (string, error)
 	Username() (string, error)
+	// CreateTime is the process start time in milliseconds since the epoch.
+	CreateTime() (int64, error)
 }
 
 var connectionsWithContext = gnet.ConnectionsWithContext
@@ -23,13 +25,13 @@ var newProcess = func(pid int32) (processInfo, error) {
 
 type GopsutilScanner struct{}
 
-func (s *GopsutilScanner) Scan(ctx context.Context) ([]types.PortEntry, error) {
+func (s *GopsutilScanner) Scan(ctx context.Context) ([]listener.Listener, error) {
 	conns, err := connectionsWithContext(ctx, "tcp")
 	if err != nil {
 		return nil, err
 	}
 
-	entries := make([]types.PortEntry, 0, len(conns))
+	entries := make([]listener.Listener, 0, len(conns))
 	procCache := make(map[int32]procMeta)
 
 	for _, conn := range conns {
@@ -40,33 +42,25 @@ func (s *GopsutilScanner) Scan(ctx context.Context) ([]types.PortEntry, error) {
 			continue
 		}
 
-		entry := types.PortEntry{
-			Port:      uint16(conn.Laddr.Port),
-			Protocol:  "tcp",
-			PID:       int32(conn.Pid),
-			State:     conn.Status,
-			LocalAddr: localAddr(conn.Laddr),
+		bind, family := bindAddress(conn.Laddr.IP, connFamily(conn.Family))
+		entry := listener.Listener{
+			Port:        uint16(conn.Laddr.Port),
+			Protocol:    "tcp",
+			PID:         int32(conn.Pid),
+			State:       conn.Status,
+			BindAddress: bind,
+			Family:      family,
 		}
 
 		if entry.PID > 0 {
-			if meta, ok := procCache[entry.PID]; ok {
-				entry.ProcessName = meta.name
-				entry.User = meta.user
-			} else {
-				meta := procMeta{}
-				p, procErr := newProcess(entry.PID)
-				if procErr == nil {
-					if processName, nameErr := p.Name(); nameErr == nil {
-						entry.ProcessName = processName
-						meta.name = processName
-					}
-					if username, userErr := p.Username(); userErr == nil {
-						entry.User = username
-						meta.user = username
-					}
-				}
+			meta, ok := procCache[entry.PID]
+			if !ok {
+				meta = readProcMeta(entry.PID)
 				procCache[entry.PID] = meta
 			}
+			entry.ProcessName = meta.name
+			entry.User = meta.user
+			entry.StartTime = meta.startTime
 		}
 
 		entries = append(entries, entry)
@@ -76,14 +70,35 @@ func (s *GopsutilScanner) Scan(ctx context.Context) ([]types.PortEntry, error) {
 }
 
 type procMeta struct {
-	name string
-	user string
+	name      string
+	user      string
+	startTime listener.StartTime
 }
 
-func localAddr(addr gnet.Addr) string {
-	ip := addr.IP
-	if ip == "" {
-		ip = "*"
+func readProcMeta(pid int32) procMeta {
+	p, err := newProcess(pid)
+	meta := procMeta{startTime: startTimeOf(p, err)}
+	if err != nil {
+		return meta
 	}
-	return ip + ":" + strconv.FormatUint(uint64(addr.Port), 10)
+	if name, nameErr := p.Name(); nameErr == nil {
+		meta.name = name
+	}
+	if user, userErr := p.Username(); userErr == nil {
+		meta.user = user
+	}
+	return meta
+}
+
+// connFamily reads the library's family field, which on macOS it fills from
+// lsof's TYPE column.
+func connFamily(family uint32) listener.Family {
+	switch family {
+	case syscall.AF_INET:
+		return listener.IPv4
+	case syscall.AF_INET6:
+		return listener.IPv6
+	default:
+		return listener.FamilyUnknown
+	}
 }

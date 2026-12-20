@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/table"
@@ -10,7 +12,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
+	"github.com/edereagzi/portui/internal/process"
+	"github.com/edereagzi/portui/internal/scanner"
 )
 
 type appState int
@@ -24,31 +28,31 @@ const (
 )
 
 type Model struct {
-	scanner            types.PortScanner
-	processService     types.ProcessService
-	entries            []types.PortEntry
-	filtered           []types.PortEntry
-	table              table.Model
-	state              appState
-	width              int
-	height             int
-	err                error
-	filterText         string
-	filterInput        textinput.Model
-	selectedEntry      *types.PortEntry
-	confirmImpactPorts []uint16
-	detailInfo         *types.ProcessInfo
-	statusMsg          string
-	statusIsErr        bool
-	showHelp           bool
-	scanInFlight       bool
-	refreshNeeded      bool
-	detailReqID        int64
-	detailPID          int32
-	statusGeneration   int64
+	scanner          scanner.Scanner
+	processService   process.Service
+	entries          []listener.Listener
+	filtered         []listener.Listener
+	table            table.Model
+	state            appState
+	width            int
+	height           int
+	err              error
+	filterText       string
+	filterInput      textinput.Model
+	selectedEntry    *listener.Listener // the detail screen's Listener
+	kill             *killOverlay       // the open Kill Impact overlay
+	detailInfo       *process.Info
+	statusMsg        string
+	statusIsErr      bool
+	showHelp         bool
+	scanInFlight     bool
+	refreshNeeded    bool
+	detailReqID      int64
+	detailPID        int32
+	statusGeneration int64
 }
 
-func New(scanner types.PortScanner, processService types.ProcessService) Model {
+func New(scanner scanner.Scanner, processService process.Service) Model {
 	ti := textinput.New()
 	ti.Placeholder = "Filter..."
 
@@ -66,24 +70,39 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(scanPortsCmd(m.scanner), tickCmd())
 }
 
-const confirmDialogLines = 6
+// killCheckTimeout bounds the Protected Process check run when x is pressed,
+// so the UI never waits longer than this for it.
+const killCheckTimeout = 2 * time.Second
 
+// rebuildTable recomputes the displayed Listeners and the table rows, which
+// are kept in the same order, and puts the cursor back on the row it was on
+// (by row identity) when that row is still shown.
 func (m *Model) rebuildTable() {
-	prevRow := m.table.SelectedRow()
-	m.filtered = filteredEntries(m.entries, m.filterText)
-	h := m.height
-	if m.state == stateConfirmKill {
-		h -= confirmDialogLines
+	var prevID *listener.ID
+	if prev := m.selectedListener(); prev != nil {
+		id := prev.ID()
+		prevID = &id
 	}
-	m.table = buildTable(m.filtered, m.width, h)
-	if prevRow != nil {
-		for i, row := range m.table.Rows() {
-			if len(row) >= 4 && len(prevRow) >= 4 && row[0] == prevRow[0] && row[3] == prevRow[3] {
+	m.filtered = listener.Search(listener.Merge(m.entries), m.filterText)
+	m.table = buildTable(m.filtered, m.width, m.height)
+	if prevID != nil {
+		for i := range m.filtered {
+			if m.filtered[i].ID() == *prevID {
 				m.table.SetCursor(i)
 				break
 			}
 		}
 	}
+}
+
+// selectedListener returns the Listener on the row under the cursor, or nil
+// when the table is empty.
+func (m *Model) selectedListener() *listener.Listener {
+	i := m.table.Cursor()
+	if i < 0 || i >= len(m.filtered) || i >= len(m.table.Rows()) {
+		return nil
+	}
+	return &m.filtered[i]
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -109,13 +128,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scanInFlight = true
 		return m, tea.Batch(scanPortsCmd(m.scanner), tickCmd())
 	case killResultMsg:
-		if msg.err != nil {
-			m.statusMsg = formatKillFailure(msg.err)
-			m.statusIsErr = true
-		} else {
-			m.statusMsg = fmt.Sprintf("✓ Killed %s (PID %d)", msg.entry.ProcessName, msg.entry.PID)
-			m.statusIsErr = false
-		}
+		m.statusMsg, m.statusIsErr = formatKillOutcome(msg.entry, msg.outcome)
 		m.exitConfirmKill()
 		m.statusGeneration++
 		cmds := []tea.Cmd{statusClearCmd(m.statusGeneration)}
@@ -138,7 +151,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			if m.state == stateDetail && m.detailPID == msg.pid {
-				m.statusMsg = formatProcessInfoFailure(msg.err)
+				m.statusMsg = formatProcessInfoFailure(m.selectedEntry, msg.err)
 				m.statusIsErr = true
 				m.state = stateTable
 				m.selectedEntry = nil
@@ -217,17 +230,25 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // confirmKillKey honors only Confirm and Cancel. Every other key, including q,
 // enter and ?, is ignored so a stray keystroke can't quit or confirm while the
-// user decides.
+// user decides. Once confirmed, every key is ignored until the kill's outcome
+// arrives, so a second y can't send a second kill.
 func (m Model) confirmKillKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.kill.running {
+		return m, nil
+	}
 	switch {
 	case key.Matches(msg, Keys.Cancel):
 		m.exitConfirmKill()
 		return m, nil
 	case key.Matches(msg, Keys.Confirm):
-		entry := *m.selectedEntry
+		entry := m.kill.target
 		m.statusMsg = fmt.Sprintf("Killing %s (PID %d)…", entry.ProcessName, entry.PID)
 		m.statusIsErr = false
 		m.statusGeneration++
+		// Copy before changing it: earlier Model values share the overlay.
+		running := *m.kill
+		running.running = true
+		m.kill = &running
 		return m, killProcessCmd(m.processService, entry)
 	}
 	return m, nil
@@ -253,20 +274,11 @@ func (m Model) searchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) detailKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key.Matches(msg, Keys.Back) || key.Matches(msg, Keys.Enter) {
-		m.state = stateTable
-		m.detailInfo = nil
+		m.leaveDetail()
 		return m, nil
 	}
 	if key.Matches(msg, Keys.Kill) && m.selectedEntry != nil {
-		if isUnkillableEntry(m.selectedEntry) {
-			m.statusMsg = "✗ Kill not available for this entry on current OS"
-			m.statusIsErr = true
-			m.statusGeneration++
-			return m, statusClearCmd(m.statusGeneration)
-		}
-		m.confirmImpactPorts = impactedPortsByPID(m.entries, m.selectedEntry.PID)
-		m.state = stateConfirmKill
-		m.rebuildTable()
+		return m.startKill(*m.selectedEntry)
 	}
 	return m, nil
 }
@@ -274,12 +286,12 @@ func (m Model) detailKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m Model) tableKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case key.Matches(msg, Keys.Enter):
-		entry := selectedPortEntry(m.filtered, m.table.SelectedRow())
+		entry := m.selectedListener()
 		if entry == nil {
 			return m, nil
 		}
-		if isUnkillableEntry(entry) {
-			m.statusMsg = formatUnkillableEntryInfo(entry)
+		if detailsUnavailable(entry) {
+			m.statusMsg = formatDetailsUnavailable(entry)
 			m.statusIsErr = true
 			m.statusGeneration++
 			return m, statusClearCmd(m.statusGeneration)
@@ -295,22 +307,11 @@ func (m Model) tableKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.state = stateSearch
 		return m, m.filterInput.Focus()
 	case key.Matches(msg, Keys.Kill):
-		entry := selectedPortEntry(m.filtered, m.table.SelectedRow())
+		entry := m.selectedListener()
 		if entry == nil {
 			return m, nil
 		}
-		if isUnkillableEntry(entry) {
-			m.statusMsg = "✗ Kill not available for this entry on current OS"
-			m.statusIsErr = true
-			m.statusGeneration++
-			return m, statusClearCmd(m.statusGeneration)
-		}
-		entryCopy := *entry
-		m.selectedEntry = &entryCopy
-		m.confirmImpactPorts = impactedPortsByPID(m.entries, entryCopy.PID)
-		m.state = stateConfirmKill
-		m.rebuildTable()
-		return m, nil
+		return m.startKill(*entry)
 	case key.Matches(msg, Keys.Refresh):
 		if m.scanInFlight {
 			m.refreshNeeded = true
@@ -326,12 +327,53 @@ func (m Model) tableKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// exitConfirmKill closes the kill confirmation and returns to the table.
+// startKill opens the Kill Impact overlay for entry's Owner Process, unless
+// the row has no known Owner Process or the process layer refuses the kill
+// up front (a Protected Process, or an identity it can't verify). A refusal
+// shows in the table's status line.
+func (m Model) startKill(entry listener.Listener) (tea.Model, tea.Cmd) {
+	if entry.PID <= 0 {
+		return m.showStatusError("✗ Kill not available for this entry on current OS")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), killCheckTimeout)
+	defer cancel()
+	if outcome, refused := m.processService.CheckKill(ctx, process.TargetOf(entry)); refused {
+		msg, _ := formatKillOutcome(entry, outcome)
+		return m.showStatusError(msg)
+	}
+	m.kill = &killOverlay{
+		target: entry,
+		uptime: formatUptime(entry.StartTime),
+		impact: listener.KillImpact(m.entries, entry.Owner()),
+	}
+	m.state = stateConfirmKill
+	return m, nil
+}
+
+// leaveDetail closes the process detail screen and returns to the table.
+func (m *Model) leaveDetail() {
+	m.state = stateTable
+	m.detailInfo = nil
+}
+
+// showStatusError shows msg as an error in the status line until it clears.
+// The detail screen has no status line, so from there it returns to the
+// table first.
+func (m Model) showStatusError(msg string) (tea.Model, tea.Cmd) {
+	if m.state == stateDetail {
+		m.leaveDetail()
+	}
+	m.statusMsg = msg
+	m.statusIsErr = true
+	m.statusGeneration++
+	return m, statusClearCmd(m.statusGeneration)
+}
+
+// exitConfirmKill closes the Kill Impact overlay and returns to the table.
 func (m *Model) exitConfirmKill() {
 	m.selectedEntry = nil
-	m.confirmImpactPorts = nil
+	m.kill = nil
 	m.state = stateTable
-	m.rebuildTable()
 }
 
 // closeSearch leaves search for the table. With clear it also drops the
@@ -355,8 +397,10 @@ func (m Model) View() tea.View {
 
 	var content string
 	switch m.state {
-	case stateTable, stateSearch, stateConfirmKill:
+	case stateTable, stateSearch:
 		content = m.renderTableView(m.width)
+	case stateConfirmKill:
+		content = m.killOverlayOver(m.renderTableView(m.width))
 	case stateDetail:
 		content = m.detailView()
 	default:
@@ -435,9 +479,6 @@ func (m Model) renderTableView(width int) string {
 		topParts = append(topParts, SearchInputStyle.Render(m.filterInput.View()))
 	}
 	topParts = append(topParts, body)
-	if m.state == stateConfirmKill {
-		topParts = append(topParts, confirmKillView(m.selectedEntry, m.confirmImpactPorts, renderWidth))
-	}
 
 	top := lipgloss.JoinVertical(lipgloss.Left, topParts...)
 	bottom := lipgloss.JoinVertical(lipgloss.Left, statusBar, footer)
@@ -464,6 +505,9 @@ func (m Model) footerHints() string {
 	case stateSearch:
 		return "enter: apply filter  |  esc: clear & close  |  ctrl+c: quit"
 	case stateConfirmKill:
+		if m.kill != nil && m.kill.running {
+			return "killing…  |  ctrl+c: quit"
+		}
 		return "y: confirm kill  |  n/esc: cancel"
 	case stateDetail:
 		return "x: kill  |  esc: back  |  ?: help  |  q: quit"

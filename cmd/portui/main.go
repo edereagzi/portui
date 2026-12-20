@@ -59,6 +59,9 @@ func main() {
 
 	s := scanner.NewScanner()
 	ps := process.NewProcessService()
+	// Read portui's ancestor chain while the first scan runs, so pressing x
+	// doesn't wait for it.
+	ps.WarmUp()
 	if err := tui.Run(s, ps); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)

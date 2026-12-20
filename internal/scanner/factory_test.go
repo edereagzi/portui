@@ -8,17 +8,17 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
 )
 
 // stubScanner returns a fixed result and counts how often it was asked to scan.
 type stubScanner struct {
-	entries []types.PortEntry
+	entries []listener.Listener
 	err     error
 	calls   atomic.Int32
 }
 
-func (s *stubScanner) Scan(_ context.Context) ([]types.PortEntry, error) {
+func (s *stubScanner) Scan(_ context.Context) ([]listener.Listener, error) {
 	s.calls.Add(1)
 	return s.entries, s.err
 }
@@ -31,15 +31,15 @@ func useStrategies(t *testing.T, os string, primary, lsof *stubScanner) {
 		goos, newGopsutilScanner, newLsofScanner = origGOOS, origPrimary, origLsof
 	})
 	goos = os
-	newGopsutilScanner = func() types.PortScanner { return primary }
-	newLsofScanner = func() types.PortScanner { return lsof }
+	newGopsutilScanner = func() Scanner { return primary }
+	newLsofScanner = func() Scanner { return lsof }
 }
 
 func TestNewScannerDoesNotScan(t *testing.T) {
 	for _, os := range []string{"darwin", "linux", "windows"} {
 		t.Run(os, func(t *testing.T) {
-			primary := &stubScanner{entries: []types.PortEntry{{Port: 3000, PID: 0}}}
-			lsof := &stubScanner{entries: []types.PortEntry{{Port: 3000, PID: 42}}}
+			primary := &stubScanner{entries: []listener.Listener{{Port: 3000, PID: 0}}}
+			lsof := &stubScanner{entries: []listener.Listener{{Port: 3000, PID: 42}}}
 			useStrategies(t, os, primary, lsof)
 
 			_ = NewScanner()
@@ -52,14 +52,14 @@ func TestNewScannerDoesNotScan(t *testing.T) {
 }
 
 var (
-	pidZeroListeners = []types.PortEntry{{Port: 3000, PID: 0, State: "LISTEN"}}
-	ownedListeners   = []types.PortEntry{{Port: 3000, PID: 1234, ProcessName: "node", State: "LISTEN"}}
+	pidZeroListeners = []listener.Listener{{Port: 3000, PID: 0, State: "LISTEN"}}
+	ownedListeners   = []listener.Listener{{Port: 3000, PID: 1234, ProcessName: "node", State: "LISTEN"}}
 )
 
 func TestScanFallsBackToLsofWhenPrimaryIsUnusable(t *testing.T) {
 	cases := map[string]*stubScanner{
 		"only pid 0 listeners": {entries: pidZeroListeners},
-		"no listeners":         {entries: []types.PortEntry{}},
+		"no listeners":         {entries: []listener.Listener{}},
 		"error":                {err: errors.New("primary broke")},
 	}
 	for name, primary := range cases {
@@ -137,13 +137,13 @@ func TestScanSwitchesBackWhenThePreferredStrategyBecomesUnusable(t *testing.T) {
 func TestScanWhenBothStrategiesAreUnusable(t *testing.T) {
 	primaryErr := errors.New("primary broke")
 	lsofErr := errors.New("lsof broke")
-	lsofPIDZero := []types.PortEntry{{Port: 5000, PID: 0, State: "LISTEN"}}
+	lsofPIDZero := []listener.Listener{{Port: 5000, PID: 0, State: "LISTEN"}}
 
 	cases := []struct {
 		name        string
 		primary     *stubScanner
 		lsof        *stubScanner
-		wantEntries []types.PortEntry
+		wantEntries []listener.Listener
 		wantErr     error
 	}{
 		{
@@ -166,9 +166,9 @@ func TestScanWhenBothStrategiesAreUnusable(t *testing.T) {
 		},
 		{
 			name:        "neither errors favors the preferred result",
-			primary:     &stubScanner{entries: []types.PortEntry{}},
+			primary:     &stubScanner{entries: []listener.Listener{}},
 			lsof:        &stubScanner{entries: lsofPIDZero},
-			wantEntries: []types.PortEntry{},
+			wantEntries: []listener.Listener{},
 		},
 	}
 	for _, tc := range cases {

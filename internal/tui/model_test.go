@@ -3,20 +3,22 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
+	"github.com/edereagzi/portui/internal/process"
 )
 
 type mockScanner struct {
-	entries []types.PortEntry
+	entries []listener.Listener
 	err     error
 }
 
-func (m mockScanner) Scan(context.Context) ([]types.PortEntry, error) {
+func (m mockScanner) Scan(context.Context) ([]listener.Listener, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -25,33 +27,41 @@ func (m mockScanner) Scan(context.Context) ([]types.PortEntry, error) {
 
 type mockProcessService struct{}
 
-func (mockProcessService) GetInfo(ctx context.Context, pid int32) (*types.ProcessInfo, error) {
-	return &types.ProcessInfo{PID: pid}, nil
+func (mockProcessService) GetInfo(ctx context.Context, pid int32) (*process.Info, error) {
+	return &process.Info{PID: pid}, nil
 }
 
-func (mockProcessService) Kill(ctx context.Context, pid int32) error {
-	return nil
+func (mockProcessService) CheckKill(ctx context.Context, target process.Target) (process.Outcome, bool) {
+	return process.Outcome{}, false
+}
+
+func (mockProcessService) Kill(ctx context.Context, target process.Target) process.Outcome {
+	return process.Killed()
 }
 
 type mockProcessServiceInfoErr struct{}
 
-func (mockProcessServiceInfoErr) GetInfo(ctx context.Context, pid int32) (*types.ProcessInfo, error) {
-	return nil, errors.New("permission denied")
+func (mockProcessServiceInfoErr) GetInfo(ctx context.Context, pid int32) (*process.Info, error) {
+	return nil, fmt.Errorf("read process %d: %w", pid, process.ErrPermissionDenied)
 }
 
-func (mockProcessServiceInfoErr) Kill(ctx context.Context, pid int32) error {
-	return nil
+func (mockProcessServiceInfoErr) CheckKill(ctx context.Context, target process.Target) (process.Outcome, bool) {
+	return process.Outcome{}, false
 }
 
-func testEntries() []types.PortEntry {
-	return []types.PortEntry{
+func (mockProcessServiceInfoErr) Kill(ctx context.Context, target process.Target) process.Outcome {
+	return process.Killed()
+}
+
+func testEntries() []listener.Listener {
+	return []listener.Listener{
 		{
 			Port:        8080,
 			Protocol:    "tcp",
 			PID:         1234,
 			ProcessName: "api-server",
 			User:        "eray",
-			LocalAddr:   "127.0.0.1",
+			BindAddress: "127.0.0.1",
 		},
 		{
 			Port:        5432,
@@ -59,7 +69,7 @@ func testEntries() []types.PortEntry {
 			PID:         4321,
 			ProcessName: "postgres",
 			User:        "postgres",
-			LocalAddr:   "0.0.0.0",
+			BindAddress: "0.0.0.0",
 		},
 	}
 }
@@ -196,22 +206,17 @@ func TestModelGetInfoErrorShowsActionableHint(t *testing.T) {
 }
 
 func TestModelDetailGuardForWindowsSystemPIDShowsActionableMessage(t *testing.T) {
-	origTuiGOOS := currentTuiGOOS
-	origErrGOOS := currentErrorsGOOS
-	currentTuiGOOS = "windows"
+	origGOOS := currentErrorsGOOS
 	currentErrorsGOOS = "windows"
-	t.Cleanup(func() {
-		currentTuiGOOS = origTuiGOOS
-		currentErrorsGOOS = origErrGOOS
-	})
+	t.Cleanup(func() { currentErrorsGOOS = origGOOS })
 
-	entries := []types.PortEntry{{
+	entries := []listener.Listener{{
 		Port:        5357,
 		Protocol:    "tcp",
 		PID:         4,
 		ProcessName: "System",
 		User:        "NT AUTHORITY",
-		LocalAddr:   "0.0.0.0:5357",
+		BindAddress: "0.0.0.0",
 	}}
 
 	m := New(mockScanner{}, mockProcessService{})

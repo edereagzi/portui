@@ -5,7 +5,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
+	"github.com/edereagzi/portui/internal/process"
 )
 
 var currentErrorsGOOS = runtime.GOOS
@@ -17,6 +18,9 @@ func elevatedPrivilegesHint() string {
 	return "Try running with sudo."
 }
 
+// isPermissionDeniedMessage recognizes a permission error in a scan error's
+// text. Scan errors aren't typed yet; process errors go through
+// process.Classify instead.
 func isPermissionDeniedMessage(msg string) bool {
 	return strings.Contains(msg, "permission denied") ||
 		strings.Contains(msg, "operation not permitted") ||
@@ -42,39 +46,58 @@ func formatScanStatus(err error, staleCount int) string {
 	}
 }
 
-func formatKillFailure(err error) string {
-	msg := strings.ToLower(err.Error())
-	switch {
-	case isPermissionDeniedMessage(msg):
-		return fmt.Sprintf("✗ Kill failed: %s. %s", err, elevatedPrivilegesHint())
-	case strings.Contains(msg, "no such process") || strings.Contains(msg, "process not found") || strings.Contains(msg, "already finished"):
-		return fmt.Sprintf("✗ Kill failed: %s. Process may already be gone.", err)
+// formatKillOutcome turns the outcome of killing entry's Owner Process into
+// a status message, and reports whether it is an error.
+func formatKillOutcome(entry listener.Listener, outcome process.Outcome) (string, bool) {
+	who := fmt.Sprintf("%s (PID %d)", entry.ProcessName, entry.PID)
+	switch outcome.Kind {
+	case process.OutcomeKilled:
+		return fmt.Sprintf("✓ Killed %s", who), false
+	case process.OutcomeAlreadyGone:
+		if outcome.PIDReused {
+			return fmt.Sprintf("✗ PID %d now belongs to another process; nothing was killed", entry.PID), true
+		}
+		return fmt.Sprintf("%s was already gone; nothing was killed", who), false
+	case process.OutcomePermissionDenied:
+		return fmt.Sprintf("✗ Permission denied killing %s. %s", who, elevatedPrivilegesHint()), true
+	case process.OutcomeRefused:
+		return fmt.Sprintf("✗ Refused to kill %s: %s.", who, outcome.Reason), true
 	default:
-		return fmt.Sprintf("✗ Kill failed: %s. Try again with r then x.", err)
+		return fmt.Sprintf("✗ Kill failed for %s: %v. Try again with r then x.", who, outcome.Err), true
 	}
 }
 
-func formatProcessInfoFailure(err error) string {
-	msg := strings.ToLower(err.Error())
-	switch {
-	case isPermissionDeniedMessage(msg):
-		return fmt.Sprintf("✗ Failed to read process info: %s. %s", err, elevatedPrivilegesHint())
-	case strings.Contains(msg, "no such process") || strings.Contains(msg, "process not found") || strings.Contains(msg, "already finished"):
-		return fmt.Sprintf("✗ Failed to read process info: %s. Process may already be gone.", err)
+// formatProcessInfoFailure describes a failed read of entry's process
+// details, classified the same way as kills.
+func formatProcessInfoFailure(entry *listener.Listener, err error) string {
+	who := "the process"
+	if entry != nil {
+		who = fmt.Sprintf("%s (PID %d)", entry.ProcessName, entry.PID)
+	}
+	switch process.Classify(err) {
+	case process.ClassGone:
+		return fmt.Sprintf("✗ %s is already gone.", who)
+	case process.ClassPermissionDenied:
+		return fmt.Sprintf("✗ Permission denied reading process info for %s. %s", who, elevatedPrivilegesHint())
 	default:
-		return fmt.Sprintf("✗ Failed to read process info: %s.", err)
+		return fmt.Sprintf("✗ Failed to read process info for %s: %s.", who, err)
 	}
 }
 
-func formatUnkillableEntryInfo(entry *types.PortEntry) string {
-	if entry == nil {
+// detailsUnavailable reports whether entry's row has no process details to
+// show: it has no known Owner Process, or it is the Windows system process.
+func detailsUnavailable(entry *listener.Listener) bool {
+	return entry == nil || entry.PID <= 0 || process.IsSystemProcess(currentErrorsGOOS, entry.PID)
+}
+
+// formatDetailsUnavailable says why entry's row has no process details.
+func formatDetailsUnavailable(entry *listener.Listener) string {
+	switch {
+	case entry == nil:
 		return "✗ Process details are not available for this entry."
-	}
-	if currentErrorsGOOS == "windows" && (entry.PID == 0 || entry.PID == 4) {
+	case process.IsSystemProcess(currentErrorsGOOS, entry.PID):
 		return fmt.Sprintf("✗ Process details unavailable on Windows for PID %d listener.", entry.PID)
-	}
-	if entry.PID <= 0 {
+	default:
 		return fmt.Sprintf("✗ Process details unavailable for PID %d.", entry.PID)
 	}
-	return "✗ Process details are not available for this entry."
 }

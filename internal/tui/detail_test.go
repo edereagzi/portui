@@ -3,22 +3,25 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/edereagzi/portui/internal/types"
+	"github.com/edereagzi/portui/internal/listener"
+	"github.com/edereagzi/portui/internal/process"
 )
 
 type mockProcessServiceDetail struct {
-	info     *types.ProcessInfo
+	info     *process.Info
 	infoErr  error
 	infoPIDs []int32
 }
 
-func (m *mockProcessServiceDetail) GetInfo(ctx context.Context, pid int32) (*types.ProcessInfo, error) {
+func (m *mockProcessServiceDetail) GetInfo(ctx context.Context, pid int32) (*process.Info, error) {
 	m.infoPIDs = append(m.infoPIDs, pid)
 	if m.infoErr != nil {
 		return nil, m.infoErr
@@ -28,14 +31,18 @@ func (m *mockProcessServiceDetail) GetInfo(ctx context.Context, pid int32) (*typ
 		infoCopy.PID = pid
 		return &infoCopy, nil
 	}
-	return &types.ProcessInfo{PID: pid}, nil
+	return &process.Info{PID: pid}, nil
 }
 
-func (m *mockProcessServiceDetail) Kill(ctx context.Context, pid int32) error {
-	return nil
+func (m *mockProcessServiceDetail) CheckKill(ctx context.Context, target process.Target) (process.Outcome, bool) {
+	return process.Outcome{}, false
 }
 
-func newDetailTestModel(svc types.ProcessService) Model {
+func (m *mockProcessServiceDetail) Kill(ctx context.Context, target process.Target) process.Outcome {
+	return process.Killed()
+}
+
+func newDetailTestModel(svc process.Service) Model {
 	m := New(mockScanner{}, svc)
 	updated, _ := m.Update(portsLoadedMsg{entries: testEntries()})
 	return updated.(Model)
@@ -60,34 +67,45 @@ func TestDetailFormatMemoryGB(t *testing.T) {
 }
 
 func TestDetailFormatUptimeHours(t *testing.T) {
-	createTime := time.Now().Add(-1 * time.Hour).UnixMilli()
+	started := listener.StartTimeAt(time.Now().Add(-1 * time.Hour).UnixMilli())
 
-	if got := formatUptime(createTime); got != "1h 0m" {
+	if got := formatUptime(started); got != "1h 0m" {
 		t.Fatalf("expected 1h 0m, got %q", got)
 	}
 }
 
 func TestDetailFormatUptimeDays(t *testing.T) {
-	createTime := time.Now().Add(-25 * time.Hour).UnixMilli()
+	started := listener.StartTimeAt(time.Now().Add(-25 * time.Hour).UnixMilli())
 
-	if got := formatUptime(createTime); got != "1d 1h" {
+	if got := formatUptime(started); got != "1d 1h" {
 		t.Fatalf("expected 1d 1h, got %q", got)
 	}
 }
 
-func TestDetailRenderDetailPanel(t *testing.T) {
-	info := &types.ProcessInfo{
-		PID:        1234,
-		Name:       "nginx",
-		Cmdline:    "/usr/sbin/nginx -g daemon off;",
-		User:       "www-data",
-		MemoryRSS:  45 * 1024 * 1024,
-		CreateTime: time.Now().Add(-2*time.Hour - 15*time.Minute).UnixMilli(),
+func TestDetailShowsAnUnreadStartTimeAsUnknownUptime(t *testing.T) {
+	info := &process.Info{PID: 1234, Name: "nginx"}
+	entry := &listener.Listener{Port: 80, Protocol: "TCP", BindAddress: "0.0.0.0"}
+
+	got := lineWith(renderDetailPanel(info, entry, 0), "Uptime:")
+
+	if !strings.Contains(got, "unknown") {
+		t.Fatalf("expected an unknown uptime, got %q", got)
 	}
-	entry := &types.PortEntry{
-		Port:      80,
-		Protocol:  "TCP",
-		LocalAddr: "0.0.0.0:80",
+}
+
+func TestDetailRenderDetailPanel(t *testing.T) {
+	info := &process.Info{
+		PID:       1234,
+		Name:      "nginx",
+		Cmdline:   "/usr/sbin/nginx -g daemon off;",
+		User:      "www-data",
+		MemoryRSS: 45 * 1024 * 1024,
+		StartTime: listener.StartTimeAt(time.Now().Add(-2*time.Hour - 15*time.Minute).UnixMilli()),
+	}
+	entry := &listener.Listener{
+		Port:        80,
+		Protocol:    "TCP",
+		BindAddress: "0.0.0.0",
 	}
 
 	got := renderDetailPanel(info, entry, 32)
@@ -99,7 +117,7 @@ func TestDetailRenderDetailPanel(t *testing.T) {
 }
 
 func TestDetailEnterKeyTransitionsToDetailState(t *testing.T) {
-	info := &types.ProcessInfo{Name: "api-server", Cmdline: "/usr/bin/api-server"}
+	info := &process.Info{Name: "api-server", Cmdline: "/usr/bin/api-server"}
 	svc := &mockProcessServiceDetail{info: info}
 	m := newDetailTestModel(svc)
 
@@ -153,7 +171,7 @@ func TestDetailEnterKeyIgnoresGetInfoError(t *testing.T) {
 }
 
 func TestDetailEscKeyReturnsToTable(t *testing.T) {
-	svc := &mockProcessServiceDetail{info: &types.ProcessInfo{Name: "api-server"}}
+	svc := &mockProcessServiceDetail{info: &process.Info{Name: "api-server"}}
 	m := newDetailTestModel(svc)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = updated.(Model)
@@ -170,7 +188,7 @@ func TestDetailEscKeyReturnsToTable(t *testing.T) {
 }
 
 func TestDetailEnterKeyReturnsToTable(t *testing.T) {
-	svc := &mockProcessServiceDetail{info: &types.ProcessInfo{Name: "api-server"}}
+	svc := &mockProcessServiceDetail{info: &process.Info{Name: "api-server"}}
 	m := newDetailTestModel(svc)
 	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = updated.(Model)
@@ -187,11 +205,49 @@ func TestDetailEnterKeyReturnsToTable(t *testing.T) {
 }
 
 func TestDetailRenderShowsParentPID(t *testing.T) {
-	info := &types.ProcessInfo{PID: 1234, Name: "node", ParentPID: 777}
-	entry := &types.PortEntry{Port: 3000, Protocol: "tcp", LocalAddr: "127.0.0.1:3000"}
+	info := &process.Info{PID: 1234, Name: "node", ParentPID: 777}
+	entry := &listener.Listener{Port: 3000, Protocol: "tcp", BindAddress: "127.0.0.1"}
 
 	got := renderDetailPanel(info, entry, 60)
 	if !strings.Contains(got, "Parent:") || !strings.Contains(got, "777") {
 		t.Fatalf("expected parent PID in detail panel, got %q", got)
+	}
+}
+
+func TestDetailInfoFailureMessages(t *testing.T) {
+	origGOOS := currentErrorsGOOS
+	currentErrorsGOOS = "darwin"
+	t.Cleanup(func() { currentErrorsGOOS = origGOOS })
+
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"gone", fmt.Errorf("read process 1234: %w", process.ErrGone), "✗ node (PID 1234) is already gone."},
+		{"gone as an OS error", os.ErrProcessDone, "✗ node (PID 1234) is already gone."},
+		{"permission denied", fmt.Errorf("read process 1234: %w", process.ErrPermissionDenied), "✗ Permission denied reading process info for node (PID 1234). Try running with sudo."},
+		{"other", errors.New("boom"), "✗ Failed to read process info for node (PID 1234): boom."},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &mockProcessServiceDetail{infoErr: tt.err}
+			m := New(mockScanner{}, svc)
+			updated, _ := m.Update(portsLoadedMsg{entries: oneNodeListener()})
+			updated, cmd := updated.(Model).Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			updated, _ = updated.(Model).Update(cmd())
+			got := updated.(Model)
+
+			if got.statusMsg != tt.want {
+				t.Fatalf("status = %q, want %q", got.statusMsg, tt.want)
+			}
+			if !got.statusIsErr {
+				t.Fatal("expected an error status")
+			}
+			if got.state != stateTable {
+				t.Fatalf("expected the table after a failed detail read, got %v", got.state)
+			}
+		})
 	}
 }
