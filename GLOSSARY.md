@@ -5,7 +5,7 @@ A port-first view of the machine: every listening port, the process that owns it
 ## Language
 
 **Listener**:
-A TCP socket in the listening state, identified by its port and its **Bind Address**, and owned by exactly one **Owner Process**.
+A TCP socket in the listening state, keyed by its **Bind Address** and port, and held by one or more **Owner Processes** (the workers of a forking server share one Listener).
 _Avoid_: Port entry, connection, socket
 
 **Bind Address**:
@@ -13,7 +13,7 @@ The local host part a **Listener** accepts connections on, such as `127.0.0.1`, 
 _Avoid_: Local address, host, interface
 
 **Owner Process**:
-The process that holds a **Listener**, identified by its PID plus its start time: a reused PID is a different Owner Process. One Owner Process may hold many Listeners.
+A process that holds a **Listener**, identified by its PID plus its start time: a reused PID is a different Owner Process. One Owner Process may hold many Listeners.
 _Avoid_: Service, app, server
 
 **Project**:
@@ -21,7 +21,7 @@ The name of the last folder of an **Owner Process**'s working directory: what th
 _Avoid_: Cwd, workdir, dir
 
 **Kill Impact**:
-The set of **Listeners** that will disappear when an **Owner Process** is killed, i.e. every Listener that process holds, not just the selected one.
+Every **Listener** an **Owner Process** holds, not just the selected one: what killing that process affects. A Listener another Owner Process also holds may stay open after the kill.
 _Avoid_: Blast radius, affected ports
 
 **Protected Process**:

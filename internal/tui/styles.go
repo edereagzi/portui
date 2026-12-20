@@ -70,7 +70,7 @@ var (
 	ConfirmDialogStyle = lipgloss.NewStyle().
 				Border(lipgloss.RoundedBorder()).
 				BorderForeground(colorRed).
-				Padding(1, 2)
+				Padding(0, 2)
 
 	MutedStyle = lipgloss.NewStyle().
 			Foreground(colorGray)

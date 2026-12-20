@@ -2,23 +2,41 @@ package listener
 
 import "sort"
 
-// KillImpact returns the ports of every Listener held by the Owner Process
-// with the given PID, each port once, sorted ascending.
-func KillImpact(ls []Listener, pid int32) []uint16 {
-	seen := make(map[uint16]struct{})
-	ports := make([]uint16, 0)
-	for _, l := range ls {
-		if l.PID != pid {
-			continue
-		}
-		if _, ok := seen[l.Port]; ok {
-			continue
-		}
-		seen[l.Port] = struct{}{}
-		ports = append(ports, l.Port)
+// ImpactListener is one Listener in an Owner Process's Kill Impact.
+type ImpactListener struct {
+	Listener Listener
+	// Shared reports that another Owner Process also holds the Listener, as
+	// the workers of a forking server do, so it may stay open after the kill.
+	// It is set only where the scan shows the other holder.
+	Shared bool
+}
+
+// KillImpact returns every Listener held by owner (matched by identity: PID
+// and start time), each once however many descriptors hold it, sorted by
+// port, then Bind Address. Listeners another Owner Process also holds are
+// marked Shared.
+func KillImpact(ls []Listener, owner OwnerProcess) []ImpactListener {
+	merged := Merge(ls)
+
+	holders := make(map[Key]int, len(merged))
+	for _, l := range merged {
+		holders[l.Key()]++
 	}
-	sort.Slice(ports, func(i, j int) bool {
-		return ports[i] < ports[j]
+
+	impact := make([]ImpactListener, 0)
+	for _, l := range merged {
+		if l.Owner() != owner {
+			continue
+		}
+		impact = append(impact, ImpactListener{Listener: l, Shared: holders[l.Key()] > 1})
+	}
+
+	sort.SliceStable(impact, func(i, j int) bool {
+		a, b := impact[i].Listener, impact[j].Listener
+		if a.Port != b.Port {
+			return a.Port < b.Port
+		}
+		return a.BindAddress < b.BindAddress
 	})
-	return ports
+	return impact
 }
