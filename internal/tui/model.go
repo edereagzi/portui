@@ -333,7 +333,7 @@ func (m Model) tableKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // shows in the table's status line.
 func (m Model) startKill(entry listener.Listener) (tea.Model, tea.Cmd) {
 	if entry.PID <= 0 {
-		return m.showStatusError("✗ Kill not available for this entry on current OS")
+		return m.showStatusError(formatUnknownOwner("Can't kill"))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), killCheckTimeout)
 	defer cancel()
