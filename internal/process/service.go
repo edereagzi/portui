@@ -176,17 +176,11 @@ func (s *GopsutilProcessService) Kill(ctx context.Context, target Target) Outcom
 var errPIDReused = errors.New("PID belongs to another process")
 
 // openOwner opens a new handle on the Owner Process's PID and checks that the
-// PID still has the recorded start time. It never reuses an earlier handle:
-// the library caches the start time on the handle, so an old handle would
-// never notice the PID changing hands. It fails with errPIDReused when the
+// PID still has the recorded start time. It fails with errPIDReused when the
 // start time differs, and with an error Classify reports as ClassGone when
 // the PID is gone.
 func openOwner(ctx context.Context, owner listener.OwnerProcess) (managedProcess, error) {
-	p, err := newManagedProcess(owner.PID)
-	if err != nil {
-		return nil, err
-	}
-	started, err := p.CreateTimeWithContext(ctx)
+	p, started, err := openFresh(ctx, owner.PID)
 	if err != nil {
 		return nil, err
 	}
@@ -194,6 +188,22 @@ func openOwner(ctx context.Context, owner listener.OwnerProcess) (managedProcess
 		return nil, errPIDReused
 	}
 	return p, nil
+}
+
+// openFresh opens a new handle on pid and reads the start time through it.
+// Every identity check goes through here and never reuses an earlier handle:
+// the library caches the start time on the handle, so an old handle would
+// never notice the PID changing hands.
+func openFresh(ctx context.Context, pid int32) (managedProcess, int64, error) {
+	p, err := newManagedProcess(pid)
+	if err != nil {
+		return nil, 0, err
+	}
+	started, err := p.CreateTimeWithContext(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	return p, started, nil
 }
 
 // unverifiable is the outcome of a kill whose recorded start time is

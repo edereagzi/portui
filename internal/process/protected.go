@@ -145,11 +145,7 @@ func walkAncestors(ctx context.Context) ancestry {
 	childStart := int64(-1)
 	for pid > 0 && !seen[pid] && ctx.Err() == nil {
 		seen[pid] = true
-		p, err := newManagedProcess(pid)
-		if err != nil {
-			break
-		}
-		started, err := p.CreateTimeWithContext(ctx)
+		p, started, err := openFresh(ctx, pid)
 		if err != nil || (childStart >= 0 && started > childStart) {
 			break
 		}
